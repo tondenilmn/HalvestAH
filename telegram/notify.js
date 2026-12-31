@@ -31,6 +31,7 @@ const {
   wilsonCI,
 } = require('./engine');
 const sevenFeed = require('./sevenm_feed');
+const feedback = require('./feedback');
 const { fetchBet365LiveOddsMap, fetchLiveMatches, fetchNextMatches, fetchOpenlineMatches, fetchSbobetMatches, fetchTablenextDays, syncHashesFromApp, refreshHashes, getCurrentHashes, checkStaleHashHeuristic, checkBet365LiveHash } = require('./livescore');
 const priceGap = require('./pricegap');
 const pinnRelay = require('./pinnacle_relay');
@@ -95,7 +96,7 @@ async function sendOrLog(strategy, on, text, match) {
   } catch (e) { console.error(`silent alert log failed: ${e.message}`); }
   console.log(`[SILENT] ${strategy} alert logged, not sent → "${plain.replace(/\s+/g, ' ').trim().slice(0, 100)}…"`);
 }
-async function sendTelegram(text) {
+async function sendTelegram(text, extra) {
   const url = `https://api.telegram.org/bot${cfg.TELEGRAM_TOKEN}/sendMessage`;
   const preview = text.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   console.log(`[TELEGRAM] Sending notification → "${preview}…"`);
@@ -103,7 +104,7 @@ async function sendTelegram(text) {
     const res = await fetch(url, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ chat_id: cfg.TELEGRAM_CHAT_ID, text, parse_mode: 'HTML' }),
+      body:    JSON.stringify({ chat_id: cfg.TELEGRAM_CHAT_ID, text, parse_mode: 'HTML', ...(extra || {}) }),
       signal:  AbortSignal.timeout(30000),
     });
     if (!res.ok) {
@@ -111,6 +112,7 @@ async function sendTelegram(text) {
     } else {
       console.log(`[TELEGRAM] Sent OK`);
       _scanAlerts++;
+      try { const j = await res.json(); return j.result ? j.result.message_id : null; } catch { return null; }
     }
   } catch (e) {
     console.error(`[TELEGRAM] Fetch failed: ${e.message}`);
@@ -1136,6 +1138,21 @@ class PriceDedup {
   }
 }
 const priceGapDedup = new PriceDedup(24 * 60 * 60 * 1000);
+// Feedback buttons (feedback.js): ✅ / ❌ / 🚫 per bet under PRICEGAP / OPENWATCH alerts.
+async function sendGapAlert(text, strategy, match, gaps, now) {
+  if (!cfg.FEEDBACK_ENABLED) { await sendTelegram(text); return null; }
+  const code = feedback.newCode(now);
+  const msg = await sendTelegram(text, { reply_markup: feedback.keyboard(code, gaps.length) });
+  feedback.register(code, msg, {
+    strategy, id: match.id, m: `${match.home_team} v ${match.away_team}`, lg: match.league || '',
+    ko: match.kickoff_time ? Date.parse(match.kickoff_time) : null,
+    bets: gaps.map(r => ({ mk: r.market, side: r.side, line: r.line, label: r.label, p: r.price,
+      mo: +(r.fair * (1 + (strategy === 'OPENWATCH' ? cfg.OPENWATCH_ALERT_MIN_PCT : cfg.PRICEGAP_MIN_EDGE_PCT) / 100)).toFixed(3),
+      ref: r.ref || null, a7: r._v7 ? r._v7.ageS ?? null : null, re: r._re || 0 })),
+  }, now);
+  for (const r of gaps) r._fb = code;
+  return code;
+}
 // Before sending: tag rows that repeat an earlier alert with the price it was sent at.
 function tagRealert(key, r) { const e = priceGapDedup.last(key); if (e) { r._prev = e.price; r._re = e.n; } }
 const PRICEGAP_LOG_DIR = path.join(__dirname, 'data', 'pricegap');
@@ -1287,12 +1304,12 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
   gaps.sort((a, b) => b.edge - a.edge);
   for (const r of gaps) { tagRealert(dkey(r), r); priceGapDedup.mark(dkey(r), r.price, now); }
   flog(null, ctx.label, 'OPENWATCH', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%`).join(' | '));
-  await sendTelegram(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
+  await sendGapAlert(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
     header: '🟣 <b>OPENWATCH</b>', edgeNote: 'vs the predicted close', threshold: cfg.OPENWATCH_ALERT_MIN_PCT,
     kellyFraction: cfg.PRICEGAP_KELLY_FRACTION, bankroll: cfg.PRICEGAP_BANKROLL, appUrl: cfg.APP_URL, displayTz: cfg.DISPLAY_TZ,
-  }));
+  }), 'OPENWATCH', match, gaps, now);
   _owAlerts++;
-  for (const r of gaps) out.push(row('alert', r, r._re ? { re: r._re, pp: r._prev } : {}, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
+  for (const r of gaps) out.push(row('alert', r, { ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}) }, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
   crossMarket.queue(_owPending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
   return out;
 }
@@ -1525,15 +1542,15 @@ async function runPriceGapScan(scope = 'near') {
       for (const r of gaps) { const k = `${match.id}:${r.market}:${r.side}:${r.line}`; tagRealert(k, r); priceGapDedup.mark(k, r.price, now); }
       flog(null, ctx.label, 'PRICEGAP', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%${r.ref === 'pin' ? ' (vs Pinnacle)' : ''}`).join(' | '));
       if (gaps.some(r => r.ref === 'pin')) pgPinAlerts++;
-      await sendTelegram(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
+      await sendGapAlert(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
         threshold: cfg.PRICEGAP_MIN_EDGE_PCT, kellyFraction: cfg.PRICEGAP_KELLY_FRACTION,
         bankroll: cfg.PRICEGAP_BANKROLL, appUrl: cfg.APP_URL, displayTz: cfg.DISPLAY_TZ,
-      }));
+      }), 'PRICEGAP', match, gaps, now);
       alerts++;
       if (cfg.PRICEGAP_TRACK && match.kickoff_time) {
         const koMs = Date.parse(match.kickoff_time);
         for (const r of gaps) {
-          const row = pgBetRow(now, 'alert', match, koMs, r, { mo: +(r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100)).toFixed(3), b: priceGap.bucketOf(r).name, scans: r._scans, first: r._first, ...(r._re ? { re: r._re, pp: r._prev } : {}),
+          const row = pgBetRow(now, 'alert', match, koMs, r, { mo: +(r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100)).toFixed(3), b: priceGap.bucketOf(r).name, scans: r._scans, first: r._first, ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}),
             ...(r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}) });
           pgRec.push(row); _pgAlerted.set(row.pk, { koMs, cl: false, row });
         }
@@ -3481,11 +3498,11 @@ function startHashRelayServer() {
       } catch (e) { res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(e.message); }
       return;
     }
-    const dm = /^\/data\/(livegap|livemodel|pricegap_bets|openwatch|openwatch_bf|openwatch_x12)\/((\d{4}-\d{2}-\d{2})\.jsonl)?(\?.*)?$/.exec(req.url);
+    const dm = /^\/data\/(livegap|livemodel|pricegap_bets|openwatch|openwatch_bf|openwatch_x12|feedback)\/((\d{4}-\d{2}-\d{2})\.jsonl)?(\?.*)?$/.exec(req.url);
     if (dm) {
       const key = new URL(req.url, 'http://x').searchParams.get('key');
       if (process.env.LIVEGAP_REPORT_KEY && key !== process.env.LIVEGAP_REPORT_KEY) { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('key required'); return; }
-      const dir = { livegap: LIVEGAP_LOG_DIR, livemodel: LIVEMODEL_LOG_DIR, pricegap_bets: PRICEGAP_BETS_DIR, openwatch: OPENWATCH_LOG_DIR, openwatch_bf: OPENWATCH_BF_LOG_DIR, openwatch_x12: OPENWATCH_X12_LOG_DIR }[dm[1]];
+      const dir = { livegap: LIVEGAP_LOG_DIR, livemodel: LIVEMODEL_LOG_DIR, pricegap_bets: PRICEGAP_BETS_DIR, openwatch: OPENWATCH_LOG_DIR, openwatch_bf: OPENWATCH_BF_LOG_DIR, openwatch_x12: OPENWATCH_X12_LOG_DIR, feedback: feedback.DIR }[dm[1]];
       try {
         if (!dm[2]) {
           const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort() : [];
@@ -3505,6 +3522,15 @@ function startHashRelayServer() {
       const text = [oddsMon.statusLine(ODDSMON_DIR), '',
         `Live matches paired with Betfair (match-scans): ${_bfStats.paired} · Bet365 Live rows blocked as stale vs Betfair: ${_bfStats.blocked} — in the last ${mins} min (since the bot started)`,
         '', 'Latest blocked:', ...(_bfStats.last.length ? _bfStats.last.map(l => '  ' + l) : ['  none yet'])].join('\n');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(text);
+      return;
+    }
+    if (req.url === '/feedback/report' || req.url.startsWith('/feedback/report?')) {
+      const key = new URL(req.url, 'http://x').searchParams.get('key');
+      if (process.env.LIVEGAP_REPORT_KEY && key !== process.env.LIVEGAP_REPORT_KEY) { res.writeHead(401, { 'Content-Type': 'text/plain' }); res.end('key required'); return; }
+      let text;
+      try { text = feedback.buildReport(feedback.DIR, { tz: cfg.DISPLAY_TZ }); } catch (e) { text = `Report failed: ${e.message}`; }
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(text);
       return;
@@ -3648,6 +3674,7 @@ async function main() {
     await runPriceGapScan('far');
     process.exit(0);
   }
+  if (cfg.FEEDBACK_ENABLED) feedback.start(cfg);
 
   console.log(`Scheduler started — every ${cfg.SCAN_INTERVAL_MINUTES} min.`);
   await runScan();

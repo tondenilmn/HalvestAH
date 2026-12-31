@@ -584,6 +584,9 @@ module.exports = {
   PRICEGAP_SKIP_LEAGUES:     process.env.PRICEGAP_SKIP_LEAGUES || '',
   // Re-alert the same PRICEGAP / OPENWATCH bet (same line) when its price has moved by ≥ STEP since the
   // last alert, ≥ MIN minutes later, still ≥ the edge; at most MAX extra alerts per bet in 24 h (0 = never).
+  // ✅ Bet it / ❌ Lower / 🚫 Not offered buttons under PRICEGAP / OPENWATCH alerts; taps and price replies are
+  // read with Telegram getUpdates and logged to data/feedback/ (feedback.js, GET /feedback/report).
+  FEEDBACK_ENABLED:          process.env.FEEDBACK_ENABLED !== 'false',
   PRICEGAP_REALERT_STEP:     parseFloat(process.env.PRICEGAP_REALERT_STEP || '0.03'),
   PRICEGAP_REALERT_MIN:      parseInt(process.env.PRICEGAP_REALERT_MIN || '30', 10),
   PRICEGAP_REALERT_MAX:      parseInt(process.env.PRICEGAP_REALERT_MAX || '3', 10),
