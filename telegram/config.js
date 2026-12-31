@@ -575,15 +575,18 @@ module.exports = {
   // once Bet365's price for that market has stood unchanged this long (alerts sent < 2 min after a
   // Bet365 change lost −20% in research_alert_7m.js; the rest +8%).
   PRICEGAP_7M_MIN_AGE_S:     parseInt(process.env.PRICEGAP_7M_MIN_AGE_S || '120', 10),
-  // …and at most this old (2026-12-31, user report: 3 of 5 alerts already below the minimum on bet365.it —
-  // 7msport hadn't recorded a Bet365 change for 4-40 h on those matches while Bet365 had moved; a frozen
-  // copy is exactly what makes a gap appear). 0 = no limit.
+  // …and at most this old, in seconds; 0 = no limit (default). Added at 3600 after 2 of the first 4 alerts
+  // were already lower on bet365.it (price unchanged ~4 h on 7msport), switched off the same day: one of
+  // the bettable ones had stood 40 h (Cavese v Bari, kick-off 65 h away), so age didn't tell them apart.
+  PRICEGAP_7M_MAX_AGE_S:     parseInt(process.env.PRICEGAP_7M_MAX_AGE_S || '0', 10),
+  // Leagues never alerted by PRICEGAP / OPENWATCH: a case-insensitive regex on the league name, e.g.
+  // "Leumit|Israel" (both unbettable alerts of 2026-12-31 were Israeli Liga Leumit). Empty = none.
+  PRICEGAP_SKIP_LEAGUES:     process.env.PRICEGAP_SKIP_LEAGUES || '',
   // Re-alert the same PRICEGAP / OPENWATCH bet (same line) when its price has moved by ≥ STEP since the
   // last alert, ≥ MIN minutes later, still ≥ the edge; at most MAX extra alerts per bet in 24 h (0 = never).
   PRICEGAP_REALERT_STEP:     parseFloat(process.env.PRICEGAP_REALERT_STEP || '0.03'),
   PRICEGAP_REALERT_MIN:      parseInt(process.env.PRICEGAP_REALERT_MIN || '30', 10),
   PRICEGAP_REALERT_MAX:      parseInt(process.env.PRICEGAP_REALERT_MAX || '3', 10),
-  PRICEGAP_7M_MAX_AGE_S:     parseInt(process.env.PRICEGAP_7M_MAX_AGE_S || '3600', 10),
   // The asianbetsoccer feed (live list, hash discovery with a headless browser, hash sync): off by
   // default since its login wall — it only failed and ran Chromium every few minutes.
   ASIANBET_ENABLED:          process.env.ASIANBET_ENABLED === 'true',

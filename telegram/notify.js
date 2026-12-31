@@ -1236,6 +1236,7 @@ function price7mAgeS(match, r, now) {
   return t ? Math.round((now - t) / 1000) : null;
 }
 function gateOk(match, r, now, minScans) {
+  if (cfg.PRICEGAP_SKIP_LEAGUES && new RegExp(cfg.PRICEGAP_SKIP_LEAGUES, 'i').test(match.league || '')) return false;
   if (match.src !== '7m') return r._scans >= minScans;
   const age = price7mAgeS(match, r, now);
   return age != null && age >= cfg.PRICEGAP_7M_MIN_AGE_S && (!cfg.PRICEGAP_7M_MAX_AGE_S || age <= cfg.PRICEGAP_7M_MAX_AGE_S);
@@ -3638,7 +3639,7 @@ async function main() {
 
   // Refresh all book hashes at startup (asianbetsoccer only)
   if (cfg.ASIANBET_ENABLED) await refreshHashes();
-  console.log(`Price feed: ${cfg.PRICE_FEED === '7m' ? `7msport (Bet365 + Sbobet per match, ≤ ${cfg.SEVENM_FEED_MAX_REQ} requests a minute near / ${cfg.SEVENM_FEED_FAR_MAX_REQ} per far scan; alert once a price has stood ${cfg.PRICEGAP_7M_MIN_AGE_S} s, at most ${cfg.PRICEGAP_7M_MAX_AGE_S} s)` : 'asianbetsoccer tablenext'} · asianbetsoccer ${cfg.ASIANBET_ENABLED ? 'ON' : 'OFF'}`);
+  console.log(`Price feed: ${cfg.PRICE_FEED === '7m' ? `7msport (Bet365 + Sbobet per match, ≤ ${cfg.SEVENM_FEED_MAX_REQ} requests a minute near / ${cfg.SEVENM_FEED_FAR_MAX_REQ} per far scan; alert once a price has stood ${cfg.PRICEGAP_7M_MIN_AGE_S} s, ${cfg.PRICEGAP_7M_MAX_AGE_S ? `, at most ${cfg.PRICEGAP_7M_MAX_AGE_S} s` : ''})${cfg.PRICEGAP_SKIP_LEAGUES ? `; leagues skipped: /${cfg.PRICEGAP_SKIP_LEAGUES}/i` : ''}` : 'asianbetsoccer tablenext'} · asianbetsoccer ${cfg.ASIANBET_ENABLED ? 'ON' : 'OFF'}`);
 
   if (once) {
     await runScan();
