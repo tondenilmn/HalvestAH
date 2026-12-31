@@ -152,4 +152,4 @@ async function checkGap(match, r, minOdds, o = {}) {
 const count = st => { state.checks[st] = (state.checks[st] || 0) + 1; };
 const statusLine = () => `7msport check: index ${state.idx.length} matches${state.at ? ` (${Math.round((Date.now() - state.at) / 60000)} min old)` : ''}${state.err ? ` · error ${state.err}` : ''} · ${Object.entries(state.checks).map(([k, v]) => `${k} ${v}`).join(' · ')}`;
 
-module.exports = { checkGap, verdict, findMatch, parseFixtures, parseLivePage, refreshIndex, latestBet365, norm, count, statusLine, _state: state };
+module.exports = { checkGap, verdict, findMatch, parseFixtures, parseLivePage, refreshIndex, latestBet365, norm, count, statusLine, _state: state, _livePageEntries: livePageEntries };

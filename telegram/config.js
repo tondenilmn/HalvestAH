@@ -560,6 +560,24 @@ module.exports = {
   // +9.3% (12/14). Edges at/above PRICEGAP_MAX_EDGE_PCT are skipped (almost
   // always a stale price). One alert per match+market+side per 24h.
   PRICEGAP_ENABLED:          process.env.PRICEGAP_ENABLED !== 'false',
+  // Price source for PRICEGAP / OPENWATCH (and CROSSDOG's pre-match scan), added 2026-12-31:
+  // asianbetsoccer put its data behind a login on 2026-12-24 (no alerts since), so the default
+  // is now 7msport's per-match price histories (sevenm_feed.js) — Bet365 + Sbobet, timestamped.
+  // 'asianbet' = the old tablenext files (only works again with a valid hash).
+  PRICE_FEED:                (process.env.PRICE_FEED || '7m').toLowerCase(),
+  // Each match is read on its own: kick-off ≤ 3 h every SEVENM_FEED_HOT_MIN, ≤ 24 h every
+  // SEVENM_FEED_NEAR_MIN, later every SEVENM_FEED_FAR_MIN (minutes; sevenm_feed.js reads them),
+  // at most SEVENM_FEED_MAX_REQ requests per near scan (every minute) and
+  // SEVENM_FEED_FAR_MAX_REQ per far scan (every 15 min). 1X2 histories only with SEVENM_FEED_X12=true.
+  SEVENM_FEED_MAX_REQ:       parseInt(process.env.SEVENM_FEED_MAX_REQ || '120', 10),
+  SEVENM_FEED_FAR_MAX_REQ:   parseInt(process.env.SEVENM_FEED_FAR_MAX_REQ || '450', 10),
+  // With 7msport's timestamps the alert gate is the price's age instead of two scans: a side alerts
+  // once Bet365's price for that market has stood unchanged this long (alerts sent < 2 min after a
+  // Bet365 change lost −20% in research_alert_7m.js; the rest +8%).
+  PRICEGAP_7M_MIN_AGE_S:     parseInt(process.env.PRICEGAP_7M_MIN_AGE_S || '120', 10),
+  // The asianbetsoccer feed (live list, hash discovery with a headless browser, hash sync): off by
+  // default since its login wall — it only failed and ran Chromium every few minutes.
+  ASIANBET_ENABLED:          process.env.ASIANBET_ENABLED === 'true',
   PRICEGAP_MIN_EDGE_PCT:     parseFloat(process.env.PRICEGAP_MIN_EDGE_PCT || '5'),
   // 2026-10-10 (user report: Vendsyssel v HB Køge Over 2.5 alerted @1.88 while the site already
   // showed 1.70 — the feed was one refresh behind Bet365): a gap must be seen on this many

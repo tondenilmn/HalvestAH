@@ -74,6 +74,8 @@ function parseResult(tm1) {
 }
 
 async function fetchResult(id) {
+  // 7msport match ids (numeric; sevenm_feed.js, since 2026-12-31) settle from 7msport.
+  if (/^\d{6,9}$/.test(String(id))) return require('./sevenm_feed').fetchResult(id);
   const r = await fetch(`https://botbot3.space/tables/v4/oddsComp/${id}.js`, { headers: HEADERS, signal: AbortSignal.timeout(20000) });
   if (!r.ok) return { status: `HTTP ${r.status}` };
   const tm1 = tablematch1(await r.text());

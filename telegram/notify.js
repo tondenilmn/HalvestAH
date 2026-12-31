@@ -30,6 +30,7 @@ const {
   pct,
   wilsonCI,
 } = require('./engine');
+const sevenFeed = require('./sevenm_feed');
 const { fetchBet365LiveOddsMap, fetchLiveMatches, fetchNextMatches, fetchOpenlineMatches, fetchSbobetMatches, fetchTablenextDays, syncHashesFromApp, refreshHashes, getCurrentHashes, checkStaleHashHeuristic, checkBet365LiveHash } = require('./livescore');
 const priceGap = require('./pricegap');
 const pinnRelay = require('./pinnacle_relay');
@@ -1201,8 +1202,21 @@ const OPENWATCH_X12_LOG_DIR = path.join(__dirname, 'data', 'openwatch_x12');
 const _owX12Pending = cfg.OPENWATCH_X12_RECORD ? crossMarket.recoverPending(OPENWATCH_X12_LOG_DIR) : new Map();
 const _owX12State = new Map();
 
+// Alert gate: the old feed needed the gap on N consecutive scans (it could be a refresh behind
+// Bet365); 7msport prices carry Bet365's own change time, so there the price must have stood
+// unchanged for PRICEGAP_7M_MIN_AGE_S instead (sevenm_feed.js's odds_t).
+function price7mAgeS(match, r, now) {
+  const t = match.odds_t && match.odds_t[r.market === 'AH' ? 'AH' : 'OU'];
+  return t ? Math.round((now - t) / 1000) : null;
+}
+function gateOk(match, r, now, minScans) {
+  if (match.src !== '7m') return r._scans >= minScans;
+  const age = price7mAgeS(match, r, now);
+  return age != null && age >= cfg.PRICEGAP_7M_MIN_AGE_S;
+}
+
 // OPENWATCH alert: sides ≥ OPENWATCH_ALERT_MIN_PCT on OPENWATCH_ALERT_MIN_SCANS
-// consecutive scans of this scope, not alerted in 24 h by OPENWATCH or PRICEGAP,
+// consecutive scans of this scope (7msport feed: price unchanged ≥ PRICEGAP_7M_MIN_AGE_S), not alerted in 24 h by OPENWATCH or PRICEGAP,
 // checked on 7msport like PRICEGAP. Returns the rows to log (alert / blk7).
 async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
   const out = [], intervalMs = (scope === 'near' ? cfg.PRICEGAP_SCAN_INTERVAL_MINUTES : cfg.PRICEGAP_FAR_SCAN_INTERVAL_MINUTES) * 60000;
@@ -1213,17 +1227,18 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
     if (!(o.edge * 100 >= cfg.OPENWATCH_ALERT_MIN_PCT && o.edge * 100 < cfg.OPENWATCH_ALERT_MAX_PCT)) continue;
     const sk = `${scope}|${match.id}|${o.key}`;
     let st = _owStreak.get(sk);
-    if (st && now - st.last <= 2.5 * intervalMs) st.n++; else st = { n: 1, first: now };
+    if (st && now - st.last <= 2.5 * Math.max(intervalMs, match._refreshMs || 0)) st.n++; else st = { n: 1, first: now };
     st.last = now; _owStreak.set(sk, st);
     const r = openWatch.toAlertRow(o, teams, priceGap.fmtLine);
     r._scans = st.n; r._first = st.first;
-    if (st.n >= cfg.OPENWATCH_ALERT_MIN_SCANS && !priceGapDedup.has(dkey(r))) gaps.push(r);
+    if (gateOk(match, r, now, cfg.OPENWATCH_ALERT_MIN_SCANS) && !priceGapDedup.has(dkey(r))) gaps.push(r);
   }
   if (_owStreak.size > 20000) for (const [k, v] of _owStreak) if (now - v.last > 3600000) _owStreak.delete(k);
   if (!gaps.length) return out;
   const moOf = r => r.fair * (1 + cfg.OPENWATCH_ALERT_MIN_PCT / 100);
   const row = (ev, r, extra) => ({ ...pinnGap.recordRow(now, match, koMs, { ev, r: r._ow }, pinAge), op: r._ow.op ? 1 : 0, hs: ow.pred.hs ? 1 : 0, mo: +moOf(r).toFixed(3), scans: r._scans, first: r._first, ...extra });
-  if (cfg.PRICEGAP_7M) {
+  if (cfg.PRICEGAP_7M && match.src === '7m') for (const r of gaps) r._v7 = { st: 'src', p7: r.price, ageS: price7mAgeS(match, r, now) };
+  else if (cfg.PRICEGAP_7M) {
     const keep = [];
     for (const r of gaps) {
       const bk = `ow|${dkey(r)}`, seen = _pg7Block.get(bk);
@@ -1321,10 +1336,18 @@ async function runPriceGapScan(scope = 'near') {
     const [fromDay, toDay, koMin, koMax] = scope === 'near'
       ? [0, Math.max(0, Math.ceil(cfg.PRICEGAP_NEAR_HOURS / 24)), 0, nearMin]
       : [Math.max(1, Math.floor(cfg.PRICEGAP_NEAR_HOURS / 24)), cfg.PRICEGAP_FAR_DAYS, nearMin, (cfg.PRICEGAP_FAR_DAYS + 1) * 1440];
-    let b365, sbo;
-    try {
-      [b365, sbo] = await Promise.all([fetchTablenextDays('bet365', fromDay, toDay), fetchTablenextDays('sbobet', fromDay, toDay)]);
-    } catch (e) { console.error(`PriceGap(${scope}) fetch failed: ${e.message}`); return; }
+    let b365, sbo, feedStats = null;
+    if (cfg.PRICE_FEED === '7m') {
+      // 7msport (sevenm_feed.js): only the matches due a read this scan come back.
+      try {
+        const r = await sevenFeed.scan(koMin, koMax, Date.now(), { maxReq: scope === 'near' ? cfg.SEVENM_FEED_MAX_REQ : cfg.SEVENM_FEED_FAR_MAX_REQ });
+        b365 = { matches: r.matches }; sbo = { matches: r.sboMatches }; feedStats = r.stats;
+      } catch (e) { console.error(`PriceGap(${scope}) 7msport feed failed: ${e.message}`); return; }
+    } else {
+      try {
+        [b365, sbo] = await Promise.all([fetchTablenextDays('bet365', fromDay, toDay), fetchTablenextDays('sbobet', fromDay, toDay)]);
+      } catch (e) { console.error(`PriceGap(${scope}) fetch failed: ${e.message}`); return; }
+    }
     const sboById = new Map(sbo.matches.filter(m => m.id).map(m => [m.id, m]));
     const now = Date.now();
     let compared = 0, alerts = 0;
@@ -1429,7 +1452,7 @@ async function runPriceGapScan(scope = 'near') {
       }
       // A gap alerts only after PRICEGAP_MIN_SCANS consecutive scans of this scope (a one-scan gap is
       // usually the feed one refresh behind Bet365).
-      const intervalMs = (scope === 'near' ? cfg.PRICEGAP_SCAN_INTERVAL_MINUTES : cfg.PRICEGAP_FAR_SCAN_INTERVAL_MINUTES) * 60000;
+      const intervalMs = Math.max((scope === 'near' ? cfg.PRICEGAP_SCAN_INTERVAL_MINUTES : cfg.PRICEGAP_FAR_SCAN_INTERVAL_MINUTES) * 60000, match._refreshMs || 0);
       // Sbobet first; Pinnacle adds the sides Sbobet doesn't flag (not listed, other line, or below the edge).
       const qS = priceGap.qualifyingGaps(rows, cfg.PRICEGAP_MIN_EDGE_PCT, cfg.PRICEGAP_MAX_EDGE_PCT);
       const sKeys = new Set(qS.map(r => pgRowKey(match.id, r)));
@@ -1442,13 +1465,14 @@ async function runPriceGapScan(scope = 'near') {
         st.last = now; _pgStreak.set(sk, st);
         r._scans = st.n; r._first = st.first;
       }
-      let gaps = qual.filter(r => r._scans >= cfg.PRICEGAP_MIN_SCANS)
+      let gaps = qual.filter(r => gateOk(match, r, now, cfg.PRICEGAP_MIN_SCANS))
         .filter(r => !priceGapDedup.has(`${match.id}:${r.market}:${r.side}:${r.line}`));
       if (!gaps.length) continue;
       // 7msport check (PRICEGAP_7M, sevenm.js): Bet365's latest price there for the same market.
       // Another line, or a price below the minimum → blocked (our feed is behind Bet365);
       // lower but still ≥ the minimum → sent at that price; not found / unreachable → sent as before.
-      if (cfg.PRICEGAP_7M) {
+      if (cfg.PRICEGAP_7M && match.src === '7m') for (const r of gaps) r._v7 = { st: 'src', p7: r.price, ageS: price7mAgeS(match, r, now) };
+      else if (cfg.PRICEGAP_7M) {
         const keep = [], koMs7 = match.kickoff_time ? Date.parse(match.kickoff_time) : null;
         for (const r of gaps) {
           const bk = `${match.id}|${r.market}|${r.side}|${r.line}`, seen = _pg7Block.get(bk);
@@ -1492,7 +1516,7 @@ async function runPriceGapScan(scope = 'near') {
     // Heartbeat + gap rows, so pricegap_report.js can tell "gap closed" (absent
     // from a scan that covered it) from "not scanned".
     if (cfg.PRICEGAP_RECORD) {
-      priceGap.appendRecord(PRICEGAP_LOG_DIR, now, { t: now, scope, koMin, koMax, compared, ok: !b365.hashFailed && !sbo.hashFailed && b365.matches.length > 0 }, record);
+      priceGap.appendRecord(PRICEGAP_LOG_DIR, now, { t: now, scope, koMin, koMax, compared, ok: !b365.hashFailed && !sbo.hashFailed && b365.matches.length > 0, ...(feedStats ? { feed: '7m', read: feedStats.read } : {}) }, record);
     }
     if (cfg.PRICEGAP_TRACK) {
       if (scope === 'near' && _pgPending.size) pgRec.push(...await liveGapResult.settleDue(_pgPending, now, cachedResult));
@@ -1534,7 +1558,7 @@ async function runPriceGapScan(scope = 'near') {
       if (scope === 'near' && _crossPending.size) crossRec.push(...await liveGapResult.settleDue(_crossPending, now, cachedResult));
       if (crossRec.length) liveGap.appendRecords(CROSSMARKET_LOG_DIR, now, crossRec);
     }
-    console.log(`PriceGap(${scope}) — ${b365.matches.length} Bet365 / ${sbo.matches.length} Sbobet fixtures, ${compared} compared, ${record.length} gap(s) ≥${cfg.PRICEGAP_RECORD_MIN_PCT}%, ${alerts} alert(s)${cfg.CROSSMARKET_RECORD ? `, CrossMarket ${crossRec.length} row(s) / ${_crossPending.size} awaiting FT` : ''}${cfg.PRICEGAP_7M && scope === 'near' && (now / 60000 | 0) % 10 === 0 ? ` [${sevenM.statusLine()}]` : ''}${cfg.PRICEGAP_PINNACLE ? `, Pinnacle ref ${pgPinOn ? `${pgPinPaired} paired / ${pgPinAlerts} alert(s)` : `off (copy ${pin.age ?? '—'} s old)`}` : ''}${cfg.PINNGAP_RECORD ? `, PinnGap ${pinPaired} paired (Pinnacle ${pin.age ?? '—'} s old${pinFresh ? '' : ', not used'}) ${pinnRec.length} row(s)` : ''}${owOn ? `, OpenWatch ${owPaired} paired ${owRec.length} row(s)${cfg.OPENWATCH_ALERTS ? ` / ${_owAlerts} alert(s) since start` : ''}${owBfOn ? ` (Betfair ${owBfPaired} paired)` : ''}` : ''}${bfOn ? `, BFPORT ${bfPaired} paired / ${_bf.bets.length} paper bet(s)` : ''}${b365.hashFailed || sbo.hashFailed ? ' (a hash failed — check FEEDS)' : ''}.`);
+    console.log(`PriceGap(${scope}) — ${feedStats ? `7msport read ${feedStats.read} of ${feedStats.candidates} due (${feedStats.used} req), ` : ''}${b365.matches.length} Bet365 / ${sbo.matches.length} Sbobet fixtures, ${compared} compared, ${record.length} gap(s) ≥${cfg.PRICEGAP_RECORD_MIN_PCT}%, ${alerts} alert(s)${cfg.CROSSMARKET_RECORD ? `, CrossMarket ${crossRec.length} row(s) / ${_crossPending.size} awaiting FT` : ''}${scope === 'near' && (now / 60000 | 0) % 10 === 0 ? ` [${feedStats ? sevenFeed.statusLine() : cfg.PRICEGAP_7M ? sevenM.statusLine() : ''}]` : ''}${cfg.PRICEGAP_PINNACLE ? `, Pinnacle ref ${pgPinOn ? `${pgPinPaired} paired / ${pgPinAlerts} alert(s)` : `off (copy ${pin.age ?? '—'} s old)`}` : ''}${cfg.PINNGAP_RECORD ? `, PinnGap ${pinPaired} paired (Pinnacle ${pin.age ?? '—'} s old${pinFresh ? '' : ', not used'}) ${pinnRec.length} row(s)` : ''}${owOn ? `, OpenWatch ${owPaired} paired ${owRec.length} row(s)${cfg.OPENWATCH_ALERTS ? ` / ${_owAlerts} alert(s) since start` : ''}${owBfOn ? ` (Betfair ${owBfPaired} paired)` : ''}` : ''}${bfOn ? `, BFPORT ${bfPaired} paired / ${_bf.bets.length} paper bet(s)` : ''}${b365.hashFailed || sbo.hashFailed ? ' (a hash failed — check FEEDS)' : ''}.`);
   } finally {
     releaseGuard(_priceGapRunning, scope, token);
   }
@@ -3273,6 +3297,9 @@ function attachSbobetOdds(bet365Matches, sbobetMatches) {
 }
 
 async function fetchMatches() {
+  // asianbetsoccer off (login wall since 2026-12-24): the pre-match strategies here (CROSSDOG) get
+  // the 7msport feed's latest reads of matches kicking off within the hour; no in-play matches.
+  if (!cfg.ASIANBET_ENABLED) return cfg.PRICE_FEED === '7m' ? sevenFeed.recent(60) : [];
   let [liveResult, nextResult, sbobetResult, bet365LiveCheck] = await Promise.all([fetchLiveMatches(), fetchNextMatches(), fetchSbobetMatches(), checkBet365LiveHash()]);
 
   // Stale-hash heuristic (see livescore.js's checkStaleHashHeuristic header
@@ -3583,8 +3610,9 @@ async function main() {
   console.log(`Strategy PRICEGAP [${on(cfg.PRICEGAP_ENABLED)}][${cfg.PRICEGAP_TIER}]: pre-match Bet365 ≥${cfg.PRICEGAP_MIN_EDGE_PCT}% (and <${cfg.PRICEGAP_MAX_EDGE_PCT}%) above Sbobet fair, same AH/O-U line  near=<${cfg.PRICEGAP_NEAR_HOURS}h every ${cfg.PRICEGAP_SCAN_INTERVAL_MINUTES}min  far=to day${cfg.PRICEGAP_FAR_DAYS} every ${cfg.PRICEGAP_FAR_SCAN_INTERVAL_MINUTES}min  record=${cfg.PRICEGAP_RECORD ? `≥${cfg.PRICEGAP_RECORD_MIN_PCT}%` : 'off'}`);
   console.log(`Global tier default: ${cfg.LEAGUE_TIER}`);
 
-  // Refresh all book hashes at startup
-  await refreshHashes();
+  // Refresh all book hashes at startup (asianbetsoccer only)
+  if (cfg.ASIANBET_ENABLED) await refreshHashes();
+  console.log(`Price feed: ${cfg.PRICE_FEED === '7m' ? `7msport (Bet365 + Sbobet per match, ≤ ${cfg.SEVENM_FEED_MAX_REQ} requests a minute near / ${cfg.SEVENM_FEED_FAR_MAX_REQ} per far scan; alert once a price has stood ${cfg.PRICEGAP_7M_MIN_AGE_S} s)` : 'asianbetsoccer tablenext'} · asianbetsoccer ${cfg.ASIANBET_ENABLED ? 'ON' : 'OFF'}`);
 
   if (once) {
     await runScan();
@@ -3602,8 +3630,10 @@ async function main() {
   const syncHashes = () => syncHashesFromApp()
     .then(r => { if (r.error) console.log(`Hash sync from app skipped: ${r.error}`); })
     .catch(e => console.error('Hash sync error:', e));
-  await syncHashes();
-  cron.schedule(`*/${cfg.HASH_SYNC_MINUTES} * * * *`, syncHashes);
+  if (cfg.ASIANBET_ENABLED) {
+    await syncHashes();
+    cron.schedule(`*/${cfg.HASH_SYNC_MINUTES} * * * *`, syncHashes);
+  }
   // Keep Pinnacle's cached live lists warm for the web app (pinnacle_relay.js).
   // LIVEGAP reads the same lists, so it runs right after each poll.
   if ((cfg.PINNACLE_RELAY && process.env.PORT) || cfg.LIVEGAP_ENABLED) {
@@ -3624,7 +3654,7 @@ async function main() {
     cron.schedule('*/2 * * * *', pollPre);
   }
   // Refresh hashes daily at 06:00 UTC (hashes rotate ~once/day)
-  cron.schedule('0 6 * * *', () => refreshHashes().catch(e => console.error('Hash refresh error:', e)));
+  if (cfg.ASIANBET_ENABLED) cron.schedule('0 6 * * *', () => refreshHashes().catch(e => console.error('Hash refresh error:', e)));
   // Track record: check for newly-finished matches every 30 min (cheap —
   // zero API calls once nothing outstanding is old enough to check). No
   // scorecard message is sent any more (removed 2026-10-04).

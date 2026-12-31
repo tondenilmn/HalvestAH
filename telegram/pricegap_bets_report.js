@@ -110,7 +110,7 @@ function buildReport(dir, opts = {}) {
   // 7msport check (sevenm.js, since 2026-10-11): what it said about the alerts sent, and the
   // alerts it blocked, settled as if sent at our feed's price — blocking pays if those lose.
   if (d.blocked.length || alerts.some(a => a.v7)) {
-    const V7 = { ok: 'confirmed by 7msport', adj: 'sent at 7msport\'s lower price', nf: 'not found on 7msport', err: '7msport unreachable' };
+    const V7 = { src: 'priced from 7msport (feed)', ok: 'confirmed by 7msport', adj: 'sent at 7msport\'s lower price', nf: 'not found on 7msport', err: '7msport unreachable' };
     out.push('', '7MSPORT CHECK (Bet365\'s latest price on 7msport before sending):');
     for (const [k, lab] of Object.entries(V7)) {
       const L = alerts.filter(a => a.v7 === k); if (!L.length) continue;
