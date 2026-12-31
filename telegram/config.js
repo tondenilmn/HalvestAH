@@ -624,6 +624,14 @@ module.exports = {
   // match not found or 7msport unreachable → sent as before (never blocks blind).
   PRICEGAP_7M:               process.env.PRICEGAP_7M !== 'false',
   PRICEGAP_7M_TOL:           parseFloat(process.env.PRICEGAP_7M_TOL || '0.02'),
+  // bet365.it check before each PRICEGAP / OPENWATCH AH / goal-line alert (added
+  // 2026-12-31, telegram/diretta.js): bet365.it's own price on Diretta.it. Below
+  // the minimum or the line not quoted → blocked; found → sent at bet365.it's price;
+  // match not found / Diretta unreachable → sent as before. DIRETTA_BLOCK_OFF: also
+  // block when bet365.it lists nothing for the match (not on Italy's approved list)
+  // while other books do.
+  DIRETTA_CHECK:             process.env.DIRETTA_CHECK !== 'false',
+  DIRETTA_BLOCK_OFF:         process.env.DIRETTA_BLOCK_OFF !== 'false',
   // Two scans with their own cadence (2026-10-04: botbot3 refreshes its
   // tablenext files about once a minute — measured over 11 fetches 30 s apart,
   // changes on every other fetch — so scanning faster than 1 min gains nothing):

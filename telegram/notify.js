@@ -1148,7 +1148,7 @@ async function sendGapAlert(text, strategy, match, gaps, now) {
     ko: match.kickoff_time ? Date.parse(match.kickoff_time) : null,
     bets: gaps.map(r => ({ mk: r.market, side: r.side, line: r.line, label: r.label, p: r.price,
       mo: +(r.fair * (1 + (strategy === 'OPENWATCH' ? cfg.OPENWATCH_ALERT_MIN_PCT : cfg.PRICEGAP_MIN_EDGE_PCT) / 100)).toFixed(3),
-      ref: r.ref || null, a7: r._v7 ? r._v7.ageS ?? null : null, re: r._re || 0 })),
+      ref: r.ref || null, a7: r._v7 ? r._v7.ageS ?? null : null, re: r._re || 0, vD: r._vD ? r._vD.st : null })),
   }, now);
   for (const r of gaps) r._fb = code;
   return code;
@@ -1206,6 +1206,31 @@ const _pgAlerted = new Map(); // `${id}|${market}|${side}|${line}` (PRICEGAP's o
 })();
 const pgRowKey = (id, r) => `${id}|${r.market}|${r.side}|${r.line}`;
 const sevenM = require('./sevenm');
+const diretta = require('./diretta');
+
+// bet365.it check (DIRETTA_CHECK, diretta.js): bet365.it's own price for the
+// alert's exact market on Diretta.it. Below the minimum / line not quoted →
+// blocked (onBlock logs it); bet365.it lists nothing for the match (Italy's
+// approved events) → blocked when DIRETTA_BLOCK_OFF; found → sent at
+// bet365.it's price; not found / unreachable → sent as before.
+const direttaBlocks = v => v.st === 'lower' || v.st === 'line' || (v.st === 'off' && cfg.DIRETTA_BLOCK_OFF);
+async function direttaFilter(match, gaps, moOf, now, keyOf, onBlock) {
+  if (!cfg.DIRETTA_CHECK) return gaps;
+  const keep = [];
+  for (const r of gaps) {
+    if (r.market !== 'AH' && r.market !== 'OU') { keep.push(r); continue; }
+    const bk = `D|${keyOf(r)}`, seen = _pg7Block.get(bk);
+    if (seen && now - seen < 10 * 60000) continue;
+    const v = await diretta.checkGap(match, r, moOf(r), { tol: cfg.PRICEGAP_7M_TOL });
+    diretta.count(v.st); r._vD = v;
+    if (direttaBlocks(v)) { _pg7Block.set(bk, now); onBlock(r, v); continue; }
+    if (v.pD) { if (r._pFeed == null) r._pFeed = r.price; r.price = v.pD; r.edge = v.pD / r.fair - 1; }
+    keep.push(r);
+  }
+  return keep;
+}
+const vDFields = r => (r._vD ? { vD: r._vD.st, pD: r._vD.pD ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {});
+const direttaNote = v => `bet365.it ${v.st === 'line' ? `doesn't quote that line${v.lines?.length ? ` (has ${v.lines.join(', ')})` : ''}` : v.st === 'off' ? 'does not offer this match' : `@${v.pD}`}`;
 const _pg7Block = new Map(); // gap key → time 7msport last blocked it (re-checked after 10 min)
 const _pgStreak = new Map(); // `${scope}|${pk}` → { n, first, last }: consecutive scans a side stayed ≥ the alert edge
 const pgBetRow = (t, ev, match, koMs, r, extra = {}) => ({
@@ -1301,6 +1326,11 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
     gaps = keep;
     if (!gaps.length) return out;
   }
+  gaps = await direttaFilter(match, gaps, moOf, now, r => `ow|${dkey(r)}`, (r, v) => {
+    flog(null, ctx.label, 'OPENWATCH', `blocked by bet365.it (${v.st}): ${r.label} @${r.price} — ${direttaNote(v)}`);
+    out.push(row('blkD', r, vDFields(r), r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null } : {}));
+  });
+  if (!gaps.length) return out;
   gaps.sort((a, b) => b.edge - a.edge);
   for (const r of gaps) { tagRealert(dkey(r), r); priceGapDedup.mark(dkey(r), r.price, now); }
   flog(null, ctx.label, 'OPENWATCH', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%`).join(' | '));
@@ -1309,7 +1339,7 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
     kellyFraction: cfg.PRICEGAP_KELLY_FRACTION, bankroll: cfg.PRICEGAP_BANKROLL, appUrl: cfg.APP_URL, displayTz: cfg.DISPLAY_TZ,
   }), 'OPENWATCH', match, gaps, now);
   _owAlerts++;
-  for (const r of gaps) out.push(row('alert', r, { ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}) }, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
+  for (const r of gaps) out.push(row('alert', r, { ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}), ...vDFields(r) }, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
   crossMarket.queue(_owPending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
   return out;
 }
@@ -1539,6 +1569,18 @@ async function runPriceGapScan(scope = 'near') {
         gaps = keep;
         if (!gaps.length) continue;
       }
+      {
+        const koMsD = match.kickoff_time ? Date.parse(match.kickoff_time) : null;
+        const moD = r => r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100);
+        gaps = await direttaFilter(match, gaps, moD, now, r => `${match.id}|${r.market}|${r.side}|${r.line}`, (r, v) => {
+          flog(null, ctx.label, 'PRICEGAP', `blocked by bet365.it (${v.st}): ${r.label} @${r.price} — ${direttaNote(v)}`);
+          if (cfg.PRICEGAP_TRACK && koMsD) {
+            pgRec.push(pgBetRow(now, 'blkD', match, koMsD, r, { mo: +moD(r).toFixed(3), b: priceGap.bucketOf(r).name, ...vDFields(r), ...(r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null } : {}) }));
+            crossMarket.queue(_pgPending, match.id, `${match.home_team} v ${match.away_team}`, koMsD);
+          }
+        });
+        if (!gaps.length) continue;
+      }
       for (const r of gaps) { const k = `${match.id}:${r.market}:${r.side}:${r.line}`; tagRealert(k, r); priceGapDedup.mark(k, r.price, now); }
       flog(null, ctx.label, 'PRICEGAP', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%${r.ref === 'pin' ? ' (vs Pinnacle)' : ''}`).join(' | '));
       if (gaps.some(r => r.ref === 'pin')) pgPinAlerts++;
@@ -1551,7 +1593,7 @@ async function runPriceGapScan(scope = 'near') {
         const koMs = Date.parse(match.kickoff_time);
         for (const r of gaps) {
           const row = pgBetRow(now, 'alert', match, koMs, r, { mo: +(r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100)).toFixed(3), b: priceGap.bucketOf(r).name, scans: r._scans, first: r._first, ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}),
-            ...(r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}) });
+            ...(r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}), ...vDFields(r) });
           pgRec.push(row); _pgAlerted.set(row.pk, { koMs, cl: false, row });
         }
         crossMarket.queue(_pgPending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
@@ -1602,7 +1644,7 @@ async function runPriceGapScan(scope = 'near') {
       if (scope === 'near' && _crossPending.size) crossRec.push(...await liveGapResult.settleDue(_crossPending, now, cachedResult));
       if (crossRec.length) liveGap.appendRecords(CROSSMARKET_LOG_DIR, now, crossRec);
     }
-    console.log(`PriceGap(${scope}) — ${feedStats ? `7msport read ${feedStats.read} of ${feedStats.candidates} due (${feedStats.used} req), ` : ''}${b365.matches.length} Bet365 / ${sbo.matches.length} Sbobet fixtures, ${compared} compared, ${record.length} gap(s) ≥${cfg.PRICEGAP_RECORD_MIN_PCT}%, ${alerts} alert(s)${cfg.CROSSMARKET_RECORD ? `, CrossMarket ${crossRec.length} row(s) / ${_crossPending.size} awaiting FT` : ''}${scope === 'near' && (now / 60000 | 0) % 10 === 0 ? ` [${feedStats ? sevenFeed.statusLine() : cfg.PRICEGAP_7M ? sevenM.statusLine() : ''}]` : ''}${cfg.PRICEGAP_PINNACLE ? `, Pinnacle ref ${pgPinOn ? `${pgPinPaired} paired / ${pgPinAlerts} alert(s)` : `off (copy ${pin.age ?? '—'} s old)`}` : ''}${cfg.PINNGAP_RECORD ? `, PinnGap ${pinPaired} paired (Pinnacle ${pin.age ?? '—'} s old${pinFresh ? '' : ', not used'}) ${pinnRec.length} row(s)` : ''}${owOn ? `, OpenWatch ${owPaired} paired ${owRec.length} row(s)${cfg.OPENWATCH_ALERTS ? ` / ${_owAlerts} alert(s) since start` : ''}${owBfOn ? ` (Betfair ${owBfPaired} paired)` : ''}` : ''}${bfOn ? `, BFPORT ${bfPaired} paired / ${_bf.bets.length} paper bet(s)` : ''}${b365.hashFailed || sbo.hashFailed ? ' (a hash failed — check FEEDS)' : ''}.`);
+    console.log(`PriceGap(${scope}) — ${feedStats ? `7msport read ${feedStats.read} of ${feedStats.candidates} due (${feedStats.used} req), ` : ''}${b365.matches.length} Bet365 / ${sbo.matches.length} Sbobet fixtures, ${compared} compared, ${record.length} gap(s) ≥${cfg.PRICEGAP_RECORD_MIN_PCT}%, ${alerts} alert(s)${cfg.CROSSMARKET_RECORD ? `, CrossMarket ${crossRec.length} row(s) / ${_crossPending.size} awaiting FT` : ''}${scope === 'near' && (now / 60000 | 0) % 10 === 0 ? ` [${feedStats ? sevenFeed.statusLine() : cfg.PRICEGAP_7M ? sevenM.statusLine() : ''}${cfg.DIRETTA_CHECK ? ` · ${diretta.statusLine()}` : ''}]` : ''}${cfg.PRICEGAP_PINNACLE ? `, Pinnacle ref ${pgPinOn ? `${pgPinPaired} paired / ${pgPinAlerts} alert(s)` : `off (copy ${pin.age ?? '—'} s old)`}` : ''}${cfg.PINNGAP_RECORD ? `, PinnGap ${pinPaired} paired (Pinnacle ${pin.age ?? '—'} s old${pinFresh ? '' : ', not used'}) ${pinnRec.length} row(s)` : ''}${owOn ? `, OpenWatch ${owPaired} paired ${owRec.length} row(s)${cfg.OPENWATCH_ALERTS ? ` / ${_owAlerts} alert(s) since start` : ''}${owBfOn ? ` (Betfair ${owBfPaired} paired)` : ''}` : ''}${bfOn ? `, BFPORT ${bfPaired} paired / ${_bf.bets.length} paper bet(s)` : ''}${b365.hashFailed || sbo.hashFailed ? ' (a hash failed — check FEEDS)' : ''}.`);
   } finally {
     releaseGuard(_priceGapRunning, scope, token);
   }

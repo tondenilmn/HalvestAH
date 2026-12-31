@@ -25,20 +25,21 @@ const units = x => `${x >= 0 ? '+' : ''}${x.toFixed(2)}u`;
 
 function load(dir) {
   if (!fs.existsSync(dir)) return null;
-  const alerts = [], blocked = [], cl = new Map(), nx = new Map(), fin = new Map(), noRes = new Set();
+  const alerts = [], blocked = [], blockedD = [], cl = new Map(), nx = new Map(), fin = new Map(), noRes = new Set();
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).sort()) {
     for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
       if (!line.trim()) continue;
       let o; try { o = JSON.parse(line); } catch { continue; }
       if (o.ev === 'alert') alerts.push(o);
       else if (o.ev === 'blk7') blocked.push(o);
+      else if (o.ev === 'blkD') blockedD.push(o);
       else if (o.ev === 'cl') cl.set(o.pk, o);
       else if (o.ev === 'nx') nx.set(o.pk, o);
       else if (o.res !== undefined) fin.set(o.id, o.et ? o.reg : o.res);
       else if (o.nores) noRes.add(o.id);
     }
   }
-  return { alerts: alerts.sort((a, b) => a.t - b.t), blocked, cl, nx, fin, noRes };
+  return { alerts: alerts.sort((a, b) => a.t - b.t), blocked, blockedD, cl, nx, fin, noRes };
 }
 
 function summarize(list, fin) {
@@ -121,6 +122,23 @@ function buildReport(dir, opts = {}) {
       const L = d.blocked.filter(a => a.v7 === k); if (!L.length) continue;
       const s = summarize(L, fin);
       out.push(`  ${lab.padEnd(34)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · if sent at our price ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`);
+    }
+  }
+
+  // bet365.it check (diretta.js, since 2026-12-31): what bet365.it showed for the alerts sent, and
+  // the alerts it blocked, settled as if sent at our feed's price — blocking pays if those lose.
+  if (d.blockedD.length || alerts.some(a => a.vD)) {
+    const VD = { ok: 'bet365.it at our price or better', adj: 'sent at bet365.it\'s lower price', nf: 'not found on Diretta', err: 'Diretta unreachable', off: 'bet365.it doesn\'t offer the match' };
+    out.push('', 'BET365.IT CHECK (bet365.it\'s price on Diretta.it before sending):');
+    for (const [k, lab] of Object.entries(VD)) {
+      const L = alerts.filter(a => a.vD === k); if (!L.length) continue;
+      const s = summarize(L, fin);
+      out.push(`  ${lab.padEnd(36)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`);
+    }
+    for (const [k, lab] of [['lower', 'BLOCKED — bet365.it below the minimum'], ['line', 'BLOCKED — bet365.it lacks the line'], ['off', 'BLOCKED — match not on bet365.it']]) {
+      const L = d.blockedD.filter(a => a.vD === k); if (!L.length) continue;
+      const s = summarize(L, fin);
+      out.push(`  ${lab.padEnd(36)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · if sent at our price ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`);
     }
   }
 

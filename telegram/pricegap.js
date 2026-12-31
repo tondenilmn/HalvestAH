@@ -242,7 +242,7 @@ function formatAlert(match, gaps, toKickoffMin, esc, opts = {}) {
     const k = kelly(r.p, r.price, kFrac);
     const stake = opts.bankroll ? `€${(opts.bankroll * k).toFixed(2)}` : `${(k * 100).toFixed(1)}% of bankroll`;
     lines.push(
-      `👉 <b>${esc(r.label)}</b> (${MARKET_SHORT[r.market] || r.market}) @ <b>${r.price.toFixed(2)}</b>${r._prev != null ? ` 🔁 <i>new price — alerted before @${r._prev.toFixed(2)}</i>` : ''}`,
+      `👉 <b>${esc(r.label)}</b> (${MARKET_SHORT[r.market] || r.market}) @ <b>${r.price.toFixed(2)}</b>${r._vD && (r._vD.st === 'ok' || r._vD.st === 'adj') ? ' ✓ <i>bet365.it</i>' : ''}${r._prev != null ? ` 🔁 <i>new price — alerted before @${r._prev.toFixed(2)}</i>` : ''}`,
       `   min ${minOdds.toFixed(2)} · edge +${(r.edge * 100).toFixed(1)}%${opts.edgeNote ? ` ${opts.edgeNote}` : r.ref === 'pin' ? ' vs Pinnacle' : ''} · stake ${stake}`,
     );
   }

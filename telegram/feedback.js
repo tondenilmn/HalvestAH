@@ -6,7 +6,7 @@
  * and a reply to the alert with a number ("1.78") records the price seen on bet365.it. The bot long-polls
  * Telegram's getUpdates (one request held ≤ 50 s, so ~1 request a minute when idle) and only accepts
  * updates from TELEGRAM_CHAT_ID. Rows go to data/feedback/YYYY-MM-DD.jsonl:
- *   {ev:'sent', t, code, msg, strategy, id, m, lg, ko, bets:[{mk, side, line, label, p, mo, ref, a7}]}
+ *   {ev:'sent', t, code, msg, strategy, id, m, lg, ko, bets:[{mk, side, line, label, p, mo, ref, a7, vD}]}
  *   {ev:'fb',   t, code, i, v: 'y'|'l'|'n'}          (last answer per bet wins)
  *   {ev:'price', t, code, p}                          (reply with a price)
  * GET <bot>/feedback/report (buildReport) — share bettable by strategy, league, hours to kick-off,
@@ -157,6 +157,7 @@ function buildReport(dir = DIR, opts = {}) {
   group('BY REFERENCE', it => it.ref || 'predicted close');
   group('BY HOURS TO KICK-OFF', it => it.hrs == null ? null : it.hrs < 1 ? '< 1 h' : it.hrs < 6 ? '1-6 h' : it.hrs < 24 ? '6-24 h' : '≥ 24 h');
   group('BY AGE OF 7MSPORT\'S BET365 PRICE', it => it.a7 == null ? null : it.a7 < 600 ? '< 10 min' : it.a7 < 3600 ? '10-60 min' : it.a7 < 6 * 3600 ? '1-6 h' : '≥ 6 h');
+  group('BY BET365.IT CHECK (DIRETTA)', it => ({ ok: 'bet365.it at our price', adj: 'bet365.it lower, ≥ min', nf: 'not found on Diretta', err: 'Diretta unreachable' })[it.vD] || (it.vD ? it.vD : 'not checked'));
   group('BY LEAGUE', it => it.lg);
   const fmt = t => new Date(t).toLocaleString('en-GB', { timeZone: opts.tz || 'UTC', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   L.push('LATEST ANSWERS:');
