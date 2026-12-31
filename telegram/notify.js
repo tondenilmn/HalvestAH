@@ -1204,7 +1204,8 @@ const _owX12State = new Map();
 
 // Alert gate: the old feed needed the gap on N consecutive scans (it could be a refresh behind
 // Bet365); 7msport prices carry Bet365's own change time, so there the price must have stood
-// unchanged for PRICEGAP_7M_MIN_AGE_S instead (sevenm_feed.js's odds_t).
+// unchanged for PRICEGAP_7M_MIN_AGE_S instead (sevenm_feed.js's odds_t) — but no longer than
+// PRICEGAP_7M_MAX_AGE_S: 7msport stops refreshing Bet365 on some matches, and a frozen copy looks like a gap.
 function price7mAgeS(match, r, now) {
   const t = match.odds_t && match.odds_t[r.market === 'AH' ? 'AH' : 'OU'];
   return t ? Math.round((now - t) / 1000) : null;
@@ -1212,7 +1213,7 @@ function price7mAgeS(match, r, now) {
 function gateOk(match, r, now, minScans) {
   if (match.src !== '7m') return r._scans >= minScans;
   const age = price7mAgeS(match, r, now);
-  return age != null && age >= cfg.PRICEGAP_7M_MIN_AGE_S;
+  return age != null && age >= cfg.PRICEGAP_7M_MIN_AGE_S && (!cfg.PRICEGAP_7M_MAX_AGE_S || age <= cfg.PRICEGAP_7M_MAX_AGE_S);
 }
 
 // OPENWATCH alert: sides ≥ OPENWATCH_ALERT_MIN_PCT on OPENWATCH_ALERT_MIN_SCANS
@@ -3612,7 +3613,7 @@ async function main() {
 
   // Refresh all book hashes at startup (asianbetsoccer only)
   if (cfg.ASIANBET_ENABLED) await refreshHashes();
-  console.log(`Price feed: ${cfg.PRICE_FEED === '7m' ? `7msport (Bet365 + Sbobet per match, ≤ ${cfg.SEVENM_FEED_MAX_REQ} requests a minute near / ${cfg.SEVENM_FEED_FAR_MAX_REQ} per far scan; alert once a price has stood ${cfg.PRICEGAP_7M_MIN_AGE_S} s)` : 'asianbetsoccer tablenext'} · asianbetsoccer ${cfg.ASIANBET_ENABLED ? 'ON' : 'OFF'}`);
+  console.log(`Price feed: ${cfg.PRICE_FEED === '7m' ? `7msport (Bet365 + Sbobet per match, ≤ ${cfg.SEVENM_FEED_MAX_REQ} requests a minute near / ${cfg.SEVENM_FEED_FAR_MAX_REQ} per far scan; alert once a price has stood ${cfg.PRICEGAP_7M_MIN_AGE_S} s, at most ${cfg.PRICEGAP_7M_MAX_AGE_S} s)` : 'asianbetsoccer tablenext'} · asianbetsoccer ${cfg.ASIANBET_ENABLED ? 'ON' : 'OFF'}`);
 
   if (once) {
     await runScan();

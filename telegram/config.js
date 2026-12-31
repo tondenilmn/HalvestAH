@@ -575,6 +575,10 @@ module.exports = {
   // once Bet365's price for that market has stood unchanged this long (alerts sent < 2 min after a
   // Bet365 change lost −20% in research_alert_7m.js; the rest +8%).
   PRICEGAP_7M_MIN_AGE_S:     parseInt(process.env.PRICEGAP_7M_MIN_AGE_S || '120', 10),
+  // …and at most this old (2026-12-31, user report: 3 of 5 alerts already below the minimum on bet365.it —
+  // 7msport hadn't recorded a Bet365 change for 4-40 h on those matches while Bet365 had moved; a frozen
+  // copy is exactly what makes a gap appear). 0 = no limit.
+  PRICEGAP_7M_MAX_AGE_S:     parseInt(process.env.PRICEGAP_7M_MAX_AGE_S || '3600', 10),
   // The asianbetsoccer feed (live list, hash discovery with a headless browser, hash sync): off by
   // default since its login wall — it only failed and ran Chromium every few minutes.
   ASIANBET_ENABLED:          process.env.ASIANBET_ENABLED === 'true',
