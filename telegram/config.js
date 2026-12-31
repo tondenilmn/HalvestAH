@@ -630,7 +630,8 @@ module.exports = {
   // match not found / Diretta unreachable → sent as before. DIRETTA_BLOCK_OFF: also
   // block when bet365.it lists nothing for the match (not on Italy's approved list)
   // while other books do.
-  DIRETTA_CHECK:             process.env.DIRETTA_CHECK !== 'false',
+  // Off by default since 2026-12-31 (user request) — set DIRETTA_CHECK=true to turn it on.
+  DIRETTA_CHECK:             process.env.DIRETTA_CHECK === 'true',
   DIRETTA_BLOCK_OFF:         process.env.DIRETTA_BLOCK_OFF !== 'false',
   // Two scans with their own cadence (2026-10-04: botbot3 refreshes its
   // tablenext files about once a minute — measured over 11 fetches 30 s apart,
