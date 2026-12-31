@@ -1112,7 +1112,32 @@ async function runLiveGapScan() {
   }
 }
 
-const priceGapDedup = new Dedup(24 * 60 * 60 * 1000);
+// PRICEGAP + OPENWATCH dedup (24 h per match+market+side+line), price-aware since 2026-12-31 (user:
+// "if I couldn't bet it, alert it again with a new gap"): the same bet alerts again once its price has
+// changed by ≥ PRICEGAP_REALERT_STEP since the last alert, ≥ PRICEGAP_REALERT_MIN minutes later, still
+// clearing the edge, at most PRICEGAP_REALERT_MAX extra times. A gap on another line is a new key anyway.
+class PriceDedup {
+  constructor(ttlMs) { this._map = new Map(); this._ttl = ttlMs; }
+  last(key, now = Date.now()) {
+    const e = this._map.get(key);
+    if (e && now - e.first > this._ttl) { this._map.delete(key); return null; }
+    return e || null;
+  }
+  has(key, price, now = Date.now()) {
+    const e = this.last(key, now);
+    if (!e) return false;
+    if (price == null || e.n > cfg.PRICEGAP_REALERT_MAX) return true;
+    return !(Math.abs(price - e.price) >= cfg.PRICEGAP_REALERT_STEP - 1e-9 && now - e.t >= cfg.PRICEGAP_REALERT_MIN * 60000);
+  }
+  mark(key, price, now = Date.now()) {
+    const e = this.last(key, now);
+    this._map.set(key, e ? { first: e.first, t: now, price, n: e.n + 1 } : { first: now, t: now, price, n: 1 });
+    if (this._map.size > 50000) for (const [k, v] of this._map) if (now - v.first > this._ttl) this._map.delete(k);
+  }
+}
+const priceGapDedup = new PriceDedup(24 * 60 * 60 * 1000);
+// Before sending: tag rows that repeat an earlier alert with the price it was sent at.
+function tagRealert(key, r) { const e = priceGapDedup.last(key); if (e) { r._prev = e.price; r._re = e.n; } }
 const PRICEGAP_LOG_DIR = path.join(__dirname, 'data', 'pricegap');
 const _priceGapRunning = { near: 0, far: 0 };
 
@@ -1232,12 +1257,12 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
     st.last = now; _owStreak.set(sk, st);
     const r = openWatch.toAlertRow(o, teams, priceGap.fmtLine);
     r._scans = st.n; r._first = st.first;
-    if (gateOk(match, r, now, cfg.OPENWATCH_ALERT_MIN_SCANS) && !priceGapDedup.has(dkey(r))) gaps.push(r);
+    if (gateOk(match, r, now, cfg.OPENWATCH_ALERT_MIN_SCANS) && !priceGapDedup.has(dkey(r), r.price, now)) gaps.push(r);
   }
   if (_owStreak.size > 20000) for (const [k, v] of _owStreak) if (now - v.last > 3600000) _owStreak.delete(k);
   if (!gaps.length) return out;
   const moOf = r => r.fair * (1 + cfg.OPENWATCH_ALERT_MIN_PCT / 100);
-  const row = (ev, r, extra) => ({ ...pinnGap.recordRow(now, match, koMs, { ev, r: r._ow }, pinAge), op: r._ow.op ? 1 : 0, hs: ow.pred.hs ? 1 : 0, mo: +moOf(r).toFixed(3), scans: r._scans, first: r._first, ...extra });
+  const row = (ev, r, extra, extra2) => ({ ...pinnGap.recordRow(now, match, koMs, { ev, r: r._ow }, pinAge), op: r._ow.op ? 1 : 0, hs: ow.pred.hs ? 1 : 0, mo: +moOf(r).toFixed(3), scans: r._scans, first: r._first, ...extra, ...extra2 });
   if (cfg.PRICEGAP_7M && match.src === '7m') for (const r of gaps) r._v7 = { st: 'src', p7: r.price, ageS: price7mAgeS(match, r, now) };
   else if (cfg.PRICEGAP_7M) {
     const keep = [];
@@ -1259,14 +1284,14 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
     if (!gaps.length) return out;
   }
   gaps.sort((a, b) => b.edge - a.edge);
-  for (const r of gaps) priceGapDedup.mark(dkey(r));
+  for (const r of gaps) { tagRealert(dkey(r), r); priceGapDedup.mark(dkey(r), r.price, now); }
   flog(null, ctx.label, 'OPENWATCH', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%`).join(' | '));
   await sendTelegram(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
     header: '🟣 <b>OPENWATCH</b>', edgeNote: 'vs the predicted close', threshold: cfg.OPENWATCH_ALERT_MIN_PCT,
     kellyFraction: cfg.PRICEGAP_KELLY_FRACTION, bankroll: cfg.PRICEGAP_BANKROLL, appUrl: cfg.APP_URL, displayTz: cfg.DISPLAY_TZ,
   }));
   _owAlerts++;
-  for (const r of gaps) out.push(row('alert', r, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
+  for (const r of gaps) out.push(row('alert', r, r._re ? { re: r._re, pp: r._prev } : {}, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
   crossMarket.queue(_owPending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
   return out;
 }
@@ -1467,7 +1492,7 @@ async function runPriceGapScan(scope = 'near') {
         r._scans = st.n; r._first = st.first;
       }
       let gaps = qual.filter(r => gateOk(match, r, now, cfg.PRICEGAP_MIN_SCANS))
-        .filter(r => !priceGapDedup.has(`${match.id}:${r.market}:${r.side}:${r.line}`));
+        .filter(r => !priceGapDedup.has(`${match.id}:${r.market}:${r.side}:${r.line}`, r.price, now));
       if (!gaps.length) continue;
       // 7msport check (PRICEGAP_7M, sevenm.js): Bet365's latest price there for the same market.
       // Another line, or a price below the minimum → blocked (our feed is behind Bet365);
@@ -1496,7 +1521,7 @@ async function runPriceGapScan(scope = 'near') {
         gaps = keep;
         if (!gaps.length) continue;
       }
-      for (const r of gaps) priceGapDedup.mark(`${match.id}:${r.market}:${r.side}:${r.line}`);
+      for (const r of gaps) { const k = `${match.id}:${r.market}:${r.side}:${r.line}`; tagRealert(k, r); priceGapDedup.mark(k, r.price, now); }
       flog(null, ctx.label, 'PRICEGAP', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%${r.ref === 'pin' ? ' (vs Pinnacle)' : ''}`).join(' | '));
       if (gaps.some(r => r.ref === 'pin')) pgPinAlerts++;
       await sendTelegram(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
@@ -1507,7 +1532,7 @@ async function runPriceGapScan(scope = 'near') {
       if (cfg.PRICEGAP_TRACK && match.kickoff_time) {
         const koMs = Date.parse(match.kickoff_time);
         for (const r of gaps) {
-          const row = pgBetRow(now, 'alert', match, koMs, r, { mo: +(r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100)).toFixed(3), b: priceGap.bucketOf(r).name, scans: r._scans, first: r._first,
+          const row = pgBetRow(now, 'alert', match, koMs, r, { mo: +(r.fair * (1 + cfg.PRICEGAP_MIN_EDGE_PCT / 100)).toFixed(3), b: priceGap.bucketOf(r).name, scans: r._scans, first: r._first, ...(r._re ? { re: r._re, pp: r._prev } : {}),
             ...(r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}) });
           pgRec.push(row); _pgAlerted.set(row.pk, { koMs, cl: false, row });
         }

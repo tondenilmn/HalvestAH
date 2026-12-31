@@ -578,6 +578,11 @@ module.exports = {
   // …and at most this old (2026-12-31, user report: 3 of 5 alerts already below the minimum on bet365.it —
   // 7msport hadn't recorded a Bet365 change for 4-40 h on those matches while Bet365 had moved; a frozen
   // copy is exactly what makes a gap appear). 0 = no limit.
+  // Re-alert the same PRICEGAP / OPENWATCH bet (same line) when its price has moved by ≥ STEP since the
+  // last alert, ≥ MIN minutes later, still ≥ the edge; at most MAX extra alerts per bet in 24 h (0 = never).
+  PRICEGAP_REALERT_STEP:     parseFloat(process.env.PRICEGAP_REALERT_STEP || '0.03'),
+  PRICEGAP_REALERT_MIN:      parseInt(process.env.PRICEGAP_REALERT_MIN || '30', 10),
+  PRICEGAP_REALERT_MAX:      parseInt(process.env.PRICEGAP_REALERT_MAX || '3', 10),
   PRICEGAP_7M_MAX_AGE_S:     parseInt(process.env.PRICEGAP_7M_MAX_AGE_S || '3600', 10),
   // The asianbetsoccer feed (live list, hash discovery with a headless browser, hash sync): off by
   // default since its login wall — it only failed and ran Chromium every few minutes.
