@@ -768,6 +768,12 @@ module.exports = {
   OPENWATCH_ALERT_MIN_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MIN_HOURS || '72'),
   OPENWATCH_ALERT_MID_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MID_HOURS || '6'),
   OPENWATCH_ALERT_MID_EDGE_PCT: parseFloat(process.env.OPENWATCH_ALERT_MID_EDGE_PCT || '8'),
+  // Same kick-off filter for PRICEGAP alerts (added 2027-01-01, user request): settled PRICEGAP
+  // alerts Oct–Dec — inside the rule +16.7% on 891, outside +5.1% on 3,217; the 7msport replay
+  // (research_openwatch_7m.js cache) +3.6% vs +3.4%. The recorder still logs every gap.
+  PRICEGAP_ALERT_MIN_HOURS:    parseFloat(process.env.PRICEGAP_ALERT_MIN_HOURS || '72'),
+  PRICEGAP_ALERT_MID_HOURS:    parseFloat(process.env.PRICEGAP_ALERT_MID_HOURS || '6'),
+  PRICEGAP_ALERT_MID_EDGE_PCT: parseFloat(process.env.PRICEGAP_ALERT_MID_EDGE_PCT || '8'),
   // OPENWATCH exchange leg (added 2026-10-17): Betfair 1X2 back (oddsmonitor),
   // net of BFPORT_COMMISSION, vs the 1X2 implied by the same predicted Pinnacle
   // close; liquid books only (BFPORT_MIN_MATCHED / BFPORT_MAX_BOOK). Shadow,

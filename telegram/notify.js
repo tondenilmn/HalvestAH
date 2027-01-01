@@ -1540,7 +1540,9 @@ async function runPriceGapScan(scope = 'near') {
         st.last = now; _pgStreak.set(sk, st);
         r._scans = st.n; r._first = st.first;
       }
-      let gaps = qual.filter(r => gateOk(match, r, now, cfg.PRICEGAP_MIN_SCANS))
+      // Kick-off filter (added 2027-01-01, user request — same rule as OPENWATCH): far enough ahead for bet365.it to still have the price.
+      let gaps = qual.filter(r => openWatch.alertTimeOk(ctx.toKickoff / 60, r.edge * 100, { minHours: cfg.PRICEGAP_ALERT_MIN_HOURS, midHours: cfg.PRICEGAP_ALERT_MID_HOURS, midEdgePct: cfg.PRICEGAP_ALERT_MID_EDGE_PCT }))
+        .filter(r => gateOk(match, r, now, cfg.PRICEGAP_MIN_SCANS))
         .filter(r => !priceGapDedup.has(`${match.id}:${r.market}:${r.side}:${r.line}`, r.price, now));
       if (!gaps.length) continue;
       // 7msport check (PRICEGAP_7M, sevenm.js): Bet365's latest price there for the same market.
