@@ -21,7 +21,7 @@
  *               closing (μ, s), and "still bettable" N minutes later.
  *
  *   node research_openwatch_7m.js --from 2026-04-01 --to 2026-12-22 [--step 2]
- *        [--cache dir] [--fetch-only | --no-fetch] [--conc 16]
+ *        [--cache dir] [--fetch-only | --no-fetch] [--conc 16] [--no-move] [--only-new]
  */
 const fs = require('fs');
 const path = require('path');
@@ -133,8 +133,10 @@ function prepare(m) {
   const st = t => ({ b: ms(stateAt(m.ah.b365, t), stateAt(m.ou.b365, t)), p: ms(stateAt(m.ah.pin, t), stateAt(m.ou.pin, t)), s: ms(stateAt(m.ah.sbo, t), stateAt(m.ou.sbo, t)) });
   return { m, koS, pinClose, pinOpen, st };
 }
-const feat = (x, pinOpen, hs) => hs ? [1, x.b.mu, x.p.mu, x.s.mu, x.p.mu - pinOpen.mu] : [1, x.b.mu, x.p.mu, x.p.mu - pinOpen.mu];
-const featS = (x, pinOpen, hs) => hs ? [1, x.b.s, x.p.s, x.s.s, x.p.s - pinOpen.s] : [1, x.b.s, x.p.s, x.p.s - pinOpen.s];
+// --no-move: without "Pinnacle's move since its opening" (the live bot only sees Pinnacle's current lists)
+const MOVE = !args.includes('--no-move');
+const feat = (x, pinOpen, hs) => [1, x.b.mu, x.p.mu, ...(hs ? [x.s.mu] : []), ...(MOVE ? [x.p.mu - pinOpen.mu] : [])];
+const featS = (x, pinOpen, hs) => [1, x.b.s, x.p.s, ...(hs ? [x.s.s] : []), ...(MOVE ? [x.p.s - pinOpen.s] : [])];
 const oldPred = (x) => x.s ? { mu: dot(OLDW.mu_withSbobet, [1, x.b.mu, x.p.mu, x.s.mu]), s: dot(OLDW.s_withSbobet, [1, x.b.s, x.p.s, x.s.s]) }
   : { mu: dot(OLDW.mu_noSbobet, [1, x.b.mu, x.p.mu]), s: dot(OLDW.s_noSbobet, [1, x.b.s, x.p.s]) };
 
@@ -237,12 +239,12 @@ async function main() {
     console.log(`  ${bd[0].padEnd(7)} n ${String(L.length).padStart(6)} · Pinnacle now ${err(r => r.pinNow)} · old weights ${err(r => oldPred(r.x))} · new weights ${err(r => newPred(Wby[r.mon], r.x, r.pinOpen, bd[3]))}`);
   }
   const last = fitWeights(S);
-  console.log('\nNEW WEIGHTS (all months) — μ: [1, Bet365, Pinnacle, Sbobet, Pinnacle move since open] · s: same');
+  console.log(`\nNEW WEIGHTS (all months) — μ: [1, Bet365, Pinnacle, (Sbobet)${MOVE ? ', Pinnacle move since open' : ''}] · s: same`);
   for (const [k, w] of Object.entries(last)) console.log(`  ${k.padEnd(12)} n ${String(w.n).padStart(6)} · μ ${w.mu.map(v => v.toFixed(3)).join(', ')} · s ${w.s.map(v => v.toFixed(3)).join(', ')}`);
-  fs.writeFileSync(path.join(CACHE, 'weights_by_band.json'), JSON.stringify(last, null, 1));
+  fs.writeFileSync(path.join(CACHE, MOVE ? 'weights_by_band.json' : 'weights_by_band_nomove.json'), JSON.stringify(last, null, 1));
 
   const testMonths = new Set(Object.keys(Wby));
-  for (const model of ['old', 'new']) {
+  for (const model of args.includes('--only-new') ? ['new'] : ['old', 'new']) {
     const B = replay(P, Wby, model).filter(b => testMonths.has(b.mon));
     console.log(`\n== ${model.toUpperCase()} WEIGHTS — first sighting ≥ ${MIN}% (< ${MAX}%) per match + side + line, test months ${[...testMonths][0]} … ${[...testMonths].at(-1)}`);
     console.log(line('all', B));

@@ -15,7 +15,7 @@
  * Live, every Bet365 fixture of the PRICEGAP scans (near + far) with a fresh
  * Pinnacle pre-match price: each book's CURRENT AH + goal line (Pinnacle's main
  * lines: prices closest to even) → μ / s (market_fit.js) → predicted Pinnacle
- * close (openwatch_weights.json) → expected return of each Bet365 AH / O-U side
+ * close (openwatch_weights_bands.json by hours to kick-off, else openwatch_weights.json) → expected return of each Bet365 AH / O-U side
  * at its own line and price. Lines needn't match between books. Rows go through
  * pinngap.track's lifecycle (open / tick / closed / cl) and are tagged `op`
  * (Bet365 still on its opening line + price for that market) and `hs` (Sbobet
@@ -27,6 +27,14 @@ const MF = require('./market_fit');
 const FM = require('./fair_model.js');
 
 const W = JSON.parse(fs.readFileSync(path.join(__dirname, 'openwatch_weights.json'), 'utf8'));
+// Weights by hours before kick-off (added 2027-01-01, research_openwatch_7m.js --no-move:
+// fitted on 7msport's timestamped CURRENT prices, 63k matches, walk-forward +7.0% vs +6.5%
+// for the opening-fitted weights above). Keys `<band>|<hasSbobet>`, features [1, Bet365,
+// Pinnacle, (Sbobet)]. Used whenever the hours to kick-off are known; else the old weights.
+const WB_FILE = path.join(__dirname, 'openwatch_weights_bands.json');
+const WB = fs.existsSync(WB_FILE) ? JSON.parse(fs.readFileSync(WB_FILE, 'utf8')) : null;
+const BANDS = [['72h+', 72], ['24-72h', 24], ['6-24h', 6], ['1-6h', 1], ['<1h', 0]];
+const bandOf = h => (BANDS.find(b => h >= b[1]) || BANDS.at(-1))[0];
 const dot = (w, x) => w.reduce((s, v, i) => s + v * x[i], 0);
 
 // Pinnacle's main line of a list ({line, h, a} or {line, o, u}): the two prices closest to each other.
@@ -43,18 +51,24 @@ function fromPinnacle(pm) {
   return f && { ...f, lines: [ah.line, ou.line] };
 }
 
-// Predicted Pinnacle close (μ, s) from the current prices of the three books.
-function predictClose(b, p, s) {
+// Predicted Pinnacle close (μ, s) from the current prices of the three books;
+// `hours` = hours to kick-off (band weights), omitted → the opening-fitted weights.
+function predictClose(b, p, s, hours) {
   if (!b || !p) return null;
+  const wb = WB && hours != null && isFinite(hours) ? WB[`${bandOf(hours)}|${!!s}`] : null;
+  if (wb) {
+    const x = k => [1, b[k], p[k], ...(s ? [s[k]] : [])];
+    return { mu: dot(wb.mu, x('mu')), s: dot(wb.s, x('s')), hs: !!s, band: bandOf(hours) };
+  }
   return s
     ? { mu: dot(W.mu_withSbobet, [1, b.mu, p.mu, s.mu]), s: dot(W.s_withSbobet, [1, b.s, p.s, s.s]), hs: true }
     : { mu: dot(W.mu_noSbobet, [1, b.mu, p.mu]), s: dot(W.s_noSbobet, [1, b.s, p.s]), hs: false };
 }
 
 // Bet365 rows { key, mk, side, line (side's own), price, fair, edge, op } against the predicted close.
-function rowsFor(odds, pm, sboOdds) {
+function rowsFor(odds, pm, sboOdds, hours) {
   const b = fromOdds(odds), p = fromPinnacle(pm);
-  const pred = predictClose(b, p, fromOdds(sboOdds));
+  const pred = predictClose(b, p, fromOdds(sboOdds), hours);
   if (!pred) return { rows: [], pred: null };
   const ah = +odds.ah_hc, tl = +odds.tl_c;
   const ahOpen = +odds.ah_ho === ah && +odds.ho_o === +odds.ho_c && +odds.ao_o === +odds.ao_c;
@@ -120,4 +134,11 @@ function toAlertRow(r, teams, fmtLine) {
   return { market: r.mk, side: r.side, line: homeLine, label, price: r.price, fair: r.fair, edge: r.edge, p: 1 / r.fair, unmoved: r.op, ref: 'ow', _ow: r };
 }
 
-module.exports = { toAlertRow, rowsFor, exchangeRows, x12Rows, x12Probs, predictClose, mainLine, fromOdds, fromPinnacle, W };
+// Alert kick-off filter (added 2027-01-01): far enough ahead for bet365.it to still have the price —
+// ≥ minHours before kick-off, or ≥ midHours with an edge ≥ midEdgePct.
+function alertTimeOk(hours, edgePct, { minHours = 24, midHours = 6, midEdgePct = 8 } = {}) {
+  if (!(hours >= 0)) return false;
+  return hours >= minHours || (hours >= midHours && edgePct >= midEdgePct);
+}
+
+module.exports = { alertTimeOk, bandOf, WB, toAlertRow, rowsFor, exchangeRows, x12Rows, x12Probs, predictClose, mainLine, fromOdds, fromPinnacle, W };

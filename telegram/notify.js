@@ -1294,6 +1294,7 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
   let gaps = [];
   for (const o of ow.rows) {
     if (!(o.edge * 100 >= cfg.OPENWATCH_ALERT_MIN_PCT && o.edge * 100 < cfg.OPENWATCH_ALERT_MAX_PCT)) continue;
+    if (!openWatch.alertTimeOk(ctx.toKickoff / 60, o.edge * 100, { minHours: cfg.OPENWATCH_ALERT_MIN_HOURS, midHours: cfg.OPENWATCH_ALERT_MID_HOURS, midEdgePct: cfg.OPENWATCH_ALERT_MID_EDGE_PCT })) continue;
     const sk = `${scope}|${match.id}|${o.key}`;
     let st = _owStreak.get(sk);
     if (st && now - st.last <= 2.5 * Math.max(intervalMs, match._refreshMs || 0)) st.n++; else st = { n: 1, first: now };
@@ -1451,7 +1452,7 @@ async function runPriceGapScan(scope = 'near') {
         const pm = pinnGap.findPrematch(pin.idx, match.home_team, match.away_team, koMs, match.league);
         if (pm) {
           let ow;
-          try { ow = openWatch.rowsFor(match.odds, pm, sboById.get(match.id)?.odds); } catch (e) { ow = { rows: [] }; }
+          try { ow = openWatch.rowsFor(match.odds, pm, sboById.get(match.id)?.odds, ctx.toKickoff / 60); } catch (e) { ow = { rows: [] }; }
           if (ow.rows.length) {
             owPaired++;
             const evs = pinnGap.track(_owState, match.id, ow.rows, now, ctx.toKickoff,

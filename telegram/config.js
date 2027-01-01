@@ -759,6 +759,14 @@ module.exports = {
   OPENWATCH_ALERT_MIN_PCT:   parseFloat(process.env.OPENWATCH_ALERT_MIN_PCT || '5'),
   OPENWATCH_ALERT_MAX_PCT:   parseFloat(process.env.OPENWATCH_ALERT_MAX_PCT || '20'),
   OPENWATCH_ALERT_MIN_SCANS: parseInt(process.env.OPENWATCH_ALERT_MIN_SCANS || '2', 10),
+  // Kick-off filter (added 2027-01-01, user request): alert only at ≥ MIN_HOURS before
+  // kick-off, or ≥ MID_HOURS with an edge ≥ MID_EDGE_PCT. research_openwatch_7m.js:
+  // 72h+ +10.4%, 24-72h +6.3%, 6-24h edge ≥ 8% +10.4% (5-8% +5.2%), 1-6h +5.5%,
+  // < 1h only 61% still ≥ the minimum 10 min later; the user's bet365.it feedback had
+  // 5 of 7 bettable at ≥ 24 h and 0 of 13 under 24 h. The recorder still logs every side.
+  OPENWATCH_ALERT_MIN_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MIN_HOURS || '24'),
+  OPENWATCH_ALERT_MID_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MID_HOURS || '6'),
+  OPENWATCH_ALERT_MID_EDGE_PCT: parseFloat(process.env.OPENWATCH_ALERT_MID_EDGE_PCT || '8'),
   // OPENWATCH exchange leg (added 2026-10-17): Betfair 1X2 back (oddsmonitor),
   // net of BFPORT_COMMISSION, vs the 1X2 implied by the same predicted Pinnacle
   // close; liquid books only (BFPORT_MIN_MATCHED / BFPORT_MAX_BOOK). Shadow,

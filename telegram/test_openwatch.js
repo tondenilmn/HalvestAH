@@ -26,6 +26,18 @@ assert(withS.hs && Math.abs(withS.s - 0.6) < 0.08, `with Sbobet ${withS.s}`);
 assert(!noS.hs && noS.s > 0.4 && noS.s < 0.5, `without ${noS.s}`);
 assert.strictEqual(OW.predictClose(b, null, s), null, 'Pinnacle needed');
 
+// Band weights (by hours to kick-off): a known band uses them, no hours → the opening-fitted weights
+assert(OW.WB && OW.WB['6-24h|true'] && OW.WB['<1h|false'], 'band weights loaded');
+assert.strictEqual(OW.bandOf(100), '72h+'); assert.strictEqual(OW.bandOf(30), '24-72h'); assert.strictEqual(OW.bandOf(10), '6-24h');
+assert.strictEqual(OW.bandOf(2), '1-6h'); assert.strictEqual(OW.bandOf(0.2), '<1h');
+const near = OW.predictClose(b, p, null, 0.5), far = OW.predictClose(b, p, null, 100);
+assert.strictEqual(near.band, '<1h'); assert.strictEqual(far.band, '72h+');
+assert(Math.abs(near.s - p.s) < Math.abs(far.s - p.s), `close to kick-off Pinnacle's current price dominates (${near.s} vs ${far.s})`);
+assert.strictEqual(OW.predictClose(b, p, s, 10).hs, true);
+assert.strictEqual(noS.band, undefined, 'no hours → old weights');
+// Alert kick-off filter: ≥ 24 h any edge; 6-24 h only edge ≥ 8%; < 6 h never
+assert(OW.alertTimeOk(30, 5) && OW.alertTimeOk(10, 8.5) && !OW.alertTimeOk(10, 6) && !OW.alertTimeOk(3, 15) && !OW.alertTimeOk(null, 10));
+
 // Rows: Bet365 has the home side too long vs Pinnacle (−0.5 @ 2.20 vs Pinnacle −0.5 even) → home row positive, away negative
 const pm = { ft: { ah: [{ line: -0.5, h: 1.95, a: 1.95 }], ou: [{ line: 2.5, o: 1.95, u: 1.95 }] } };
 const odds = { ah_hc: -0.5, ah_ho: -0.5, ho_c: 2.2, ho_o: 2.2, ao_c: 1.72, ao_o: 1.75, tl_c: 2.5, tl_o: 2.5, ov_c: 1.95, ov_o: 1.95, un_c: 1.95, un_o: 1.95 };
