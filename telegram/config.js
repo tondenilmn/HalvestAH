@@ -764,7 +764,8 @@ module.exports = {
   // 72h+ +10.4%, 24-72h +6.3%, 6-24h edge ≥ 8% +10.4% (5-8% +5.2%), 1-6h +5.5%,
   // < 1h only 61% still ≥ the minimum 10 min later; the user's bet365.it feedback had
   // 5 of 7 bettable at ≥ 24 h and 0 of 13 under 24 h. The recorder still logs every side.
-  OPENWATCH_ALERT_MIN_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MIN_HOURS || '24'),
+  // MIN_HOURS 24 → 72 the same day (user request): 24-72h at edge 5-8% only +1.5% (4/9 months).
+  OPENWATCH_ALERT_MIN_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MIN_HOURS || '72'),
   OPENWATCH_ALERT_MID_HOURS:    parseFloat(process.env.OPENWATCH_ALERT_MID_HOURS || '6'),
   OPENWATCH_ALERT_MID_EDGE_PCT: parseFloat(process.env.OPENWATCH_ALERT_MID_EDGE_PCT || '8'),
   // OPENWATCH exchange leg (added 2026-10-17): Betfair 1X2 back (oddsmonitor),

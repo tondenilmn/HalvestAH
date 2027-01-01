@@ -136,7 +136,7 @@ function toAlertRow(r, teams, fmtLine) {
 
 // Alert kick-off filter (added 2027-01-01): far enough ahead for bet365.it to still have the price —
 // ≥ minHours before kick-off, or ≥ midHours with an edge ≥ midEdgePct.
-function alertTimeOk(hours, edgePct, { minHours = 24, midHours = 6, midEdgePct = 8 } = {}) {
+function alertTimeOk(hours, edgePct, { minHours = 72, midHours = 6, midEdgePct = 8 } = {}) {
   if (!(hours >= 0)) return false;
   return hours >= minHours || (hours >= midHours && edgePct >= midEdgePct);
 }

@@ -35,8 +35,8 @@ assert.strictEqual(near.band, '<1h'); assert.strictEqual(far.band, '72h+');
 assert(Math.abs(near.s - p.s) < Math.abs(far.s - p.s), `close to kick-off Pinnacle's current price dominates (${near.s} vs ${far.s})`);
 assert.strictEqual(OW.predictClose(b, p, s, 10).hs, true);
 assert.strictEqual(noS.band, undefined, 'no hours → old weights');
-// Alert kick-off filter: ≥ 24 h any edge; 6-24 h only edge ≥ 8%; < 6 h never
-assert(OW.alertTimeOk(30, 5) && OW.alertTimeOk(10, 8.5) && !OW.alertTimeOk(10, 6) && !OW.alertTimeOk(3, 15) && !OW.alertTimeOk(null, 10));
+// Alert kick-off filter: ≥ 72 h any edge; 6-72 h only edge ≥ 8%; < 6 h never
+assert(OW.alertTimeOk(80, 5) && OW.alertTimeOk(30, 8.5) && !OW.alertTimeOk(30, 6) && OW.alertTimeOk(10, 8.5) && !OW.alertTimeOk(10, 6) && !OW.alertTimeOk(3, 15) && !OW.alertTimeOk(null, 10));
 
 // Rows: Bet365 has the home side too long vs Pinnacle (−0.5 @ 2.20 vs Pinnacle −0.5 even) → home row positive, away negative
 const pm = { ft: { ah: [{ line: -0.5, h: 1.95, a: 1.95 }], ou: [{ line: 2.5, o: 1.95, u: 1.95 }] } };
