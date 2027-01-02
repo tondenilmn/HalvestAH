@@ -635,7 +635,10 @@ module.exports = {
   // On by default again since 2027-01-02 (user request — alerts on stale 7msport prices of small
   // leagues were rarely bettable: 1 of 13 answered since 01-01). DIRETTA_CHECK=false to turn it off.
   DIRETTA_CHECK:             process.env.DIRETTA_CHECK !== 'false',
-  DIRETTA_BLOCK_OFF:         process.env.DIRETTA_BLOCK_OFF !== 'false',
+  // Off since 2027-01-02: Diretta shows bet365.it odds for only some leagues — it listed nothing for
+  // Italy Serie C / National League South while the user bets them on bet365.it — so 'off' is
+  // treated like 'not found' (sent). DIRETTA_BLOCK_OFF=true to block again.
+  DIRETTA_BLOCK_OFF:         process.env.DIRETTA_BLOCK_OFF === 'true',
   // Two scans with their own cadence (2026-10-04: botbot3 refreshes its
   // tablenext files about once a minute — measured over 11 fetches 30 s apart,
   // changes on every other fetch — so scanning faster than 1 min gains nothing):
