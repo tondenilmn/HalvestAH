@@ -25,7 +25,7 @@ const units = x => `${x >= 0 ? '+' : ''}${x.toFixed(2)}u`;
 
 function load(dir) {
   if (!fs.existsSync(dir)) return null;
-  const alerts = [], blocked = [], blockedD = [], cl = new Map(), nx = new Map(), fin = new Map(), noRes = new Set();
+  const alerts = [], blocked = [], blockedD = [], blocked365 = [], cl = new Map(), nx = new Map(), fin = new Map(), noRes = new Set();
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).sort()) {
     for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
       if (!line.trim()) continue;
@@ -33,13 +33,14 @@ function load(dir) {
       if (o.ev === 'alert') alerts.push(o);
       else if (o.ev === 'blk7') blocked.push(o);
       else if (o.ev === 'blkD') blockedD.push(o);
+      else if (o.ev === 'blk365') blocked365.push(o);
       else if (o.ev === 'cl') cl.set(o.pk, o);
       else if (o.ev === 'nx') nx.set(o.pk, o);
       else if (o.res !== undefined) fin.set(o.id, o.et ? o.reg : o.res);
       else if (o.nores) noRes.add(o.id);
     }
   }
-  return { alerts: alerts.sort((a, b) => a.t - b.t), blocked, blockedD, cl, nx, fin, noRes };
+  return { alerts: alerts.sort((a, b) => a.t - b.t), blocked, blockedD, blocked365, cl, nx, fin, noRes };
 }
 
 function summarize(list, fin) {
@@ -140,6 +141,20 @@ function buildReport(dir, opts = {}) {
       const s = summarize(L, fin);
       out.push(`  ${lab.padEnd(36)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · if sent at our price ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`);
     }
+  }
+
+  // 365Scores check (scores365.js, since 2027-01-02): 7msport's Bet365 1X2 vs 365Scores' — the
+  // matches it blocked, settled as if sent at our price (blocking pays if those lose).
+  if ((d.blocked365 || []).length || alerts.some(a => a.v365)) {
+    const V = { ok: '365Scores agrees with 7msport', nf: 'not on 365Scores', nx: 'no 1X2 on our feed', err: '365Scores unreachable' };
+    out.push('', '365SCORES CHECK (7msport\'s Bet365 1X2 vs 365Scores\' Bet365 1X2 before sending):');
+    for (const [k, lab] of Object.entries(V)) {
+      const L = alerts.filter(a => a.v365 === k); if (!L.length) continue;
+      const s = summarize(L, fin);
+      out.push(`  ${lab.padEnd(36)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`);
+    }
+    const L = d.blocked365 || [];
+    if (L.length) { const s = summarize(L, fin); out.push(`  ${'BLOCKED — 7msport behind Bet365'.padEnd(36)} ${String(L.length).padStart(4)} sides · settled ${String(s.n).padStart(4)}${s.n ? ` · if sent at our price ${units(s.plP).padStart(8)} · ROI ${pct(s.plP / s.n).padStart(7)}` : ''}`); }
   }
 
   // Next scan after the alert: was the price still there?

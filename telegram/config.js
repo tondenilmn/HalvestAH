@@ -638,6 +638,13 @@ module.exports = {
   // Off since 2027-01-02: Diretta shows bet365.it odds for only some leagues — it listed nothing for
   // Italy Serie C / National League South while the user bets them on bet365.it — so 'off' is
   // treated like 'not found' (sent). DIRETTA_BLOCK_OFF=true to block again.
+  // 365Scores check before each PRICEGAP / OPENWATCH alert (added 2027-01-02, user request,
+  // telegram/scores365.js): 7msport's Bet365 1X2 for the match vs 365Scores' Bet365 1X2; apart by
+  // more than S365_TOL (log ratio, ~3%) on any side → 7msport missed a Bet365 move on that match →
+  // every alert of the match is blocked (logged as 'blk365', settled as if sent). Not on 365Scores /
+  // no 1X2 / unreachable → sent as before. S365_CHECK=false turns it off.
+  S365_CHECK:                process.env.S365_CHECK !== 'false',
+  S365_TOL:                  +(process.env.S365_TOL || 0.03),
   DIRETTA_BLOCK_OFF:         process.env.DIRETTA_BLOCK_OFF === 'true',
   // Two scans with their own cadence (2026-10-04: botbot3 refreshes its
   // tablenext files about once a minute — measured over 11 fetches 30 s apart,

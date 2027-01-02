@@ -65,8 +65,8 @@ function buildReport(dir, opts = {}) {
     out.push(`  ${label.padEnd(30)} ${String(list.length).padStart(5)} bets · settled ${String(n).padStart(5)}${n ? ` · ${units(pl).padStart(8)} · ROI ${pct(pl / n).padStart(7)}${opts.noBlind ? '' : blind.fmtVs(blind.vsBlind(blind.prematchTable(), settled), n)}` : ''}${nc ? ` · CLV ${pct(clv / nc)} (${nc})` : ''}`);
   };
   // Alerts actually sent (OPENWATCH's Telegram alert): settled at the price shown and at the minimum odds.
-  const sent = rows.filter(o => o.ev === 'alert'), blk = rows.filter(o => o.ev === 'blk7'), blkD = rows.filter(o => o.ev === 'blkD');
-  if (sent.length || blk.length || blkD.length) {
+  const sent = rows.filter(o => o.ev === 'alert'), blk = rows.filter(o => o.ev === 'blk7'), blkD = rows.filter(o => o.ev === 'blkD'), blk365 = rows.filter(o => o.ev === 'blk365');
+  if (sent.length || blk.length || blkD.length || blk365.length) {
     const tally = (L, key) => { let n = 0, pl = 0; for (const o of L) { const f = fin.get(o.id), r = f != null ? payout(o, f, key === 'mo' ? o.mo : o.p) : null; if (r != null) { n++; pl += r - 1; } } return { n, pl }; };
     const a = tally(sent, 'p'), m = tally(sent, 'mo'), b = tally(blk, 'p');
     out.push('', `ALERTS SENT — ${sent.length} sides alerted on Telegram · settled ${a.n}${a.n ? ` · at the price shown ${units(a.pl)} → ROI ${pct(a.pl / a.n)} · at the minimum odds ${units(m.pl)} → ROI ${pct(m.pl / m.n)}` : ''}`);
@@ -74,6 +74,8 @@ function buildReport(dir, opts = {}) {
     if (blk.length) out.push(`  blocked by the 7msport check: ${blk.length} sides · settled ${b.n}${b.n ? ` · if sent at our price ${units(b.pl)} → ROI ${pct(b.pl / b.n)}` : ''}`);
     for (const [k, lab] of [['ok', 'bet365.it at our price or better'], ['adj', "sent at bet365.it's lower price"], ['nf', 'not found on Diretta']]) { const L = sent.filter(o => o.vD === k), t = tally(L, 'p'); if (L.length) out.push(`  ${lab}: ${L.length} sides · settled ${t.n}${t.n ? ` · ${units(t.pl)} · ROI ${pct(t.pl / t.n)}` : ''}`); }
     for (const [k, lab] of [['lower', 'bet365.it below the minimum'], ['line', 'bet365.it lacks the line'], ['off', 'match not on bet365.it']]) { const L = blkD.filter(o => o.vD === k), t = tally(L, 'p'); if (L.length) out.push(`  blocked — ${lab}: ${L.length} sides · settled ${t.n}${t.n ? ` · if sent at our price ${units(t.pl)} → ROI ${pct(t.pl / t.n)}` : ''}`); }
+    for (const [k, lab] of [['ok', '365Scores agrees with 7msport'], ['nf', 'not on 365Scores']]) { const L = sent.filter(o => o.v365 === k), t = tally(L, 'p'); if (L.length) out.push(`  ${lab}: ${L.length} sides · settled ${t.n}${t.n ? ` · ${units(t.pl)} · ROI ${pct(t.pl / t.n)}` : ''}`); }
+    if (blk365.length) { const t = tally(blk365, 'p'); out.push(`  blocked — 7msport behind Bet365 (365Scores): ${blk365.length} sides · settled ${t.n}${t.n ? ` · if sent at our price ${units(t.pl)} → ROI ${pct(t.pl / t.n)}` : ''}`); }
   }
 
   out.push('', `FIRST SIGHTING — 1 unit at ${book}'s price when the gap first reached the edge:`);
