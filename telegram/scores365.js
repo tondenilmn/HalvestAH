@@ -63,18 +63,33 @@ async function gamesFor(koMs, now = Date.now()) {
   return games;
 }
 
+// Matching (widened 2027-01-02 after a check of 25 not-found matches): 365Scores' kick-off can be an
+// hour off 7msport's (Olympique Khouribga v USM Oujda 13:30 vs 14:30) — accepted up to ±3 h when
+// both names match closely; and it names youth / B sides without the age ("Juventus Next Gen" for
+// 7msport's "Juventus(U23)") — an age / reserve mismatch is accepted when 365Scores' name marks a
+// second team and the opponent matches. Women vs men must always match.
+const SECOND = /\b(next gen|u-?2[0-3]|u-?1[5-9]|ii|b|primavera|reserves?|youth|academy|futures?|atletic)\b/;
 function findGame(games, home, away, koMs, league = '') {
   const h = norm(home), a = norm(away), kh = kindOf(home, league), ka = kindOf(away, league);
   let best = null;
   for (const g of games || []) {
-    if (Math.abs(g.ko - koMs) > 45 * 60000) continue;
-    if (g.kind[0] !== kh || g.kind[1] !== ka) continue;
+    const dt = Math.abs(g.ko - koMs);
+    if (dt > 3 * 3600000) continue;
     const sh = dice(h, norm(g.h)), sa = dice(a, norm(g.a));
     if (Math.min(sh, sa) < 0.4) continue;
-    const s = (sh + sa) / 2;
+    let s = (sh + sa) / 2, need = 0.6;
+    if (dt > 45 * 60000) { if (Math.min(sh, sa) < 0.7) continue; need = 0.85; }
+    const kindOk = (k7, k3, name3, other) => {
+      if (k7 === k3) return true;
+      const [w7] = k7.split('|'), [w3] = k3.split('|');
+      if (w7 !== w3) return false;                       // women vs men: never
+      return other >= 0.85 && SECOND.test(String(name3).toLowerCase());
+    };
+    if (!kindOk(kh, g.kind[0], g.h, sa) || !kindOk(ka, g.kind[1], g.a, sh)) continue;
+    if (s < need) continue;
     if (!best || s > best.s) best = { g, s };
   }
-  return best && best.s >= 0.6 ? best.g : null;
+  return best ? best.g : null;
 }
 
 // Largest |ln(ours / 365Scores')| over the three sides.
