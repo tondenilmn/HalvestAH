@@ -1338,7 +1338,7 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge, rows = o
   for (const r of gaps) { tagRealert(dkey(r), r); priceGapDedup.mark(dkey(r), r.price, now); }
   flog(null, ctx.label, 'OPENWATCH', gaps.map(r => `${r.label} @${r.price} fair ${r.fair.toFixed(2)} +${(r.edge * 100).toFixed(1)}%`).join(' | '));
   await sendGapAlert(priceGap.formatAlert(match, gaps, ctx.toKickoff, esc, {
-    header: '🟣 <b>OPENWATCH</b>', edgeNote: 'vs the predicted close', threshold: cfg.OPENWATCH_ALERT_MIN_PCT,
+    header: gaps[0].market === 'X12' ? '🟠 <b>OPENWATCH 1X2</b>' : '🟣 <b>OPENWATCH</b>', edgeNote: 'vs the predicted close', threshold: cfg.OPENWATCH_ALERT_MIN_PCT,
     kellyFraction: cfg.PRICEGAP_KELLY_FRACTION, bankroll: cfg.PRICEGAP_BANKROLL, appUrl: cfg.APP_URL, displayTz: cfg.DISPLAY_TZ,
   }), 'OPENWATCH', match, gaps, now);
   _owAlerts++;
