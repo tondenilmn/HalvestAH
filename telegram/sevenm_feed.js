@@ -41,7 +41,7 @@ const opt = {
   nearMin: +(process.env.SEVENM_FEED_NEAR_MIN || 10),
   farMin: +(process.env.SEVENM_FEED_FAR_MIN || 60),
   maxReq: +(process.env.SEVENM_FEED_MAX_REQ || 150),
-  x12: process.env.SEVENM_FEED_X12 === 'true',
+  x12: process.env.SEVENM_FEED_X12 !== 'false', // on since 2027-01-02 (OPENWATCH's Bet365 1X2 recorder)
   conc: 6,
 };
 
@@ -229,7 +229,7 @@ async function scan(koMinMin, koMaxMin, now = Date.now(), o = {}) {
   const matches = [], sboMatches = [];
   let used = 0, read = 0;
   const take = [];
-  for (const c of cand) { const cost = 2 + (st.info.has(c.f.id) ? 0 : 1) + (st.meta.has(c.f.id) ? 0 : 1); if (used + cost > maxReq) break; used += cost; take.push(c); }
+  for (const c of cand) { const cost = (opt.x12 ? 3 : 2) + (st.info.has(c.f.id) ? 0 : 1) + (st.meta.has(c.f.id) ? 0 : 1); if (used + cost > maxReq) break; used += cost; take.push(c); }
   await pool(take, opt.conc, async c => {
     const r = await readMatch(c.f, now);
     read++;

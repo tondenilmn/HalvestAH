@@ -568,9 +568,11 @@ module.exports = {
   // Each match is read on its own: kick-off ≤ 3 h every SEVENM_FEED_HOT_MIN, ≤ 24 h every
   // SEVENM_FEED_NEAR_MIN, later every SEVENM_FEED_FAR_MIN (minutes; sevenm_feed.js reads them),
   // at most SEVENM_FEED_MAX_REQ requests per near scan (every minute) and
-  // SEVENM_FEED_FAR_MAX_REQ per far scan (every 15 min). 1X2 histories only with SEVENM_FEED_X12=true.
-  SEVENM_FEED_MAX_REQ:       parseInt(process.env.SEVENM_FEED_MAX_REQ || '120', 10),
-  SEVENM_FEED_FAR_MAX_REQ:   parseInt(process.env.SEVENM_FEED_FAR_MAX_REQ || '450', 10),
+  // SEVENM_FEED_FAR_MAX_REQ per far scan (every 15 min). 1X2 histories are read too (SEVENM_FEED_X12,
+  // on since 2027-01-02 for OPENWATCH's Bet365 1X2 recorder; =false to drop) — 3 requests a match
+  // instead of 2, so the budgets were raised by half (120 → 180, 450 → 675) to keep the cadence.
+  SEVENM_FEED_MAX_REQ:       parseInt(process.env.SEVENM_FEED_MAX_REQ || '180', 10),
+  SEVENM_FEED_FAR_MAX_REQ:   parseInt(process.env.SEVENM_FEED_FAR_MAX_REQ || '675', 10),
   // With 7msport's timestamps the alert gate is the price's age instead of two scans: a side alerts
   // once Bet365's price for that market has stood unchanged this long (alerts sent < 2 min after a
   // Bet365 change lost −20% in research_alert_7m.js; the rest +8%).
