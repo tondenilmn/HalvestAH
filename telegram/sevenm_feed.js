@@ -198,8 +198,9 @@ async function readMatch(f, now) {
   const ko = meta?.ko || f.ko;
   const base = { id: f.id, home_team: home, away_team: away, league: meta?.league || f.lgCode || '', kickoff_time: new Date(ko).toISOString(), minute: null, score: null,
     url: `https://analyse.7msport.com/${f.id}/index.shtml`, src: '7m' };
-  const match = { ...base, odds, bet365_odds: odds, x2_odds: d1 ? buildX12(curOpen(preRows(d1, B365))) : null,
-    odds_t: { AH: bAh ? bAh.cur.updateTime * 1000 : null, OU: bOu ? bOu.cur.updateTime * 1000 : null } };
+  const bX = d1 ? curOpen(preRows(d1, B365)) : null;
+  const match = { ...base, odds, bet365_odds: odds, x2_odds: bX ? buildX12(bX) : null,
+    odds_t: { AH: bAh ? bAh.cur.updateTime * 1000 : null, OU: bOu ? bOu.cur.updateTime * 1000 : null, X12: bX ? bX.cur.updateTime * 1000 : null } };
   const sOdds = buildOdds(sAh, sOu);
   const sbo = sOdds ? { ...base, odds: sOdds, x2_odds: d1 ? buildX12(curOpen(preRows(d1, SBO))) : null } : null;
   if (sbo) match.sbobet_odds = sOdds;

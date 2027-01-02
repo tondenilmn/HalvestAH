@@ -1274,7 +1274,7 @@ const _owX12State = new Map();
 // unchanged for PRICEGAP_7M_MIN_AGE_S instead (sevenm_feed.js's odds_t) — but no longer than
 // PRICEGAP_7M_MAX_AGE_S: 7msport stops refreshing Bet365 on some matches, and a frozen copy looks like a gap.
 function price7mAgeS(match, r, now) {
-  const t = match.odds_t && match.odds_t[r.market === 'AH' ? 'AH' : 'OU'];
+  const t = match.odds_t && match.odds_t[r.market === 'AH' ? 'AH' : r.market === 'X12' ? 'X12' : 'OU'];
   return t ? Math.round((now - t) / 1000) : null;
 }
 function gateOk(match, r, now, minScans) {
@@ -1287,12 +1287,14 @@ function gateOk(match, r, now, minScans) {
 // OPENWATCH alert: sides ≥ OPENWATCH_ALERT_MIN_PCT on OPENWATCH_ALERT_MIN_SCANS
 // consecutive scans of this scope (7msport feed: price unchanged ≥ PRICEGAP_7M_MIN_AGE_S), not alerted in 24 h by OPENWATCH or PRICEGAP,
 // checked on 7msport like PRICEGAP. Returns the rows to log (alert / blk7).
-async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
+// rows = ow.rows (AH / goal line) or the Bet365 1X2 leg (x12Rows, since 2027-01-02); pending = the
+// settlement queue of the recorder the rows are logged to.
+async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge, rows = ow.rows, pending = _owPending) {
   const out = [], intervalMs = (scope === 'near' ? cfg.PRICEGAP_SCAN_INTERVAL_MINUTES : cfg.PRICEGAP_FAR_SCAN_INTERVAL_MINUTES) * 60000;
   const teams = { home: match.home_team, away: match.away_team };
   const dkey = r => `${match.id}:${r.market}:${r.side}:${r.line}`;
   let gaps = [];
-  for (const o of ow.rows) {
+  for (const o of rows) {
     if (!(o.edge * 100 >= cfg.OPENWATCH_ALERT_MIN_PCT && o.edge * 100 < cfg.OPENWATCH_ALERT_MAX_PCT)) continue;
     if (!openWatch.alertTimeOk(ctx.toKickoff / 60, o.edge * 100, { minHours: cfg.OPENWATCH_ALERT_MIN_HOURS, midHours: cfg.OPENWATCH_ALERT_MID_HOURS, midEdgePct: cfg.OPENWATCH_ALERT_MID_EDGE_PCT })) continue;
     const sk = `${scope}|${match.id}|${o.key}`;
@@ -1341,7 +1343,7 @@ async function openWatchAlert(match, ctx, ow, now, scope, koMs, pinAge) {
   }), 'OPENWATCH', match, gaps, now);
   _owAlerts++;
   for (const r of gaps) out.push(row('alert', r, { ...(r._re ? { re: r._re, pp: r._prev } : {}), ...(r._fb ? { fb: r._fb } : {}), ...vDFields(r) }, r._v7 ? { v7: r._v7.st, p7: r._v7.p7 ?? null, a7: r._v7.ageS ?? null, ...(r._pFeed ? { pf: r._pFeed } : {}) } : {}));
-  crossMarket.queue(_owPending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
+  crossMarket.queue(pending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
   return out;
 }
 
@@ -1467,6 +1469,7 @@ async function runPriceGapScan(scope = 'near') {
                 { minEdge: cfg.OPENWATCH_MIN_EDGE_PCT / 100, maxEdge: cfg.OPENWATCH_MAX_EDGE_PCT / 100 });
               for (const ev of xevs) owX12Rec.push({ ...pinnGap.recordRow(now, match, koMs, ev, pin.age), op: ev.r.op ? 1 : 0, hs: ow.pred.hs ? 1 : 0 });
               if (xevs.some(e => e.ev === 'open')) crossMarket.queue(_owX12Pending, match.id, `${match.home_team} v ${match.away_team}`, koMs);
+              if (cfg.OPENWATCH_ALERTS && cfg.OPENWATCH_X12_ALERTS) owX12Rec.push(...await openWatchAlert(match, ctx, ow, now, scope, koMs, pin.age, xr, _owX12Pending));
             }
             const bfEv = owBfOn && bfPort.findPrematchEvent(oddsMon._st.events, match.home_team, match.away_team, koMs, match.league);
             const bx = bfEv ? openWatch.exchangeRows(ow.pred, bfEv, { commission: cfg.BFPORT_COMMISSION, minMatched: cfg.BFPORT_MIN_MATCHED, maxBook: cfg.BFPORT_MAX_BOOK }) : [];

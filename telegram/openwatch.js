@@ -129,6 +129,10 @@ function exchangeRows(pred, ev, o = {}) {
 // OPENWATCH row → PRICEGAP's alert shape (market, home-handicap line, label, p)
 // so the alert reuses pricegap.formatAlert, the 7msport check and the shared dedup.
 function toAlertRow(r, teams, fmtLine) {
+  if (r.mk === '1X2') { // Bet365 1X2 leg (x12Rows) — PRICEGAP's 'X12' market shape
+    const label = r.side === 'draw' ? 'Draw' : `${teams[r.side] || r.side} to win`;
+    return { market: 'X12', side: r.side, line: null, label, price: r.price, fair: r.fair, edge: r.edge, p: 1 / r.fair, unmoved: r.op, ref: 'ow', _ow: r };
+  }
   const homeLine = r.mk === 'AH' && r.side === 'away' ? -r.line : r.line;
   const label = r.mk === 'AH' ? `${(r.side === 'home' ? teams.home : teams.away) || r.side} ${fmtLine(r.line)}` : `${r.side === 'over' ? 'Over' : 'Under'} ${r.line}`;
   return { market: r.mk, side: r.side, line: homeLine, label, price: r.price, fair: r.fair, edge: r.edge, p: 1 / r.fair, unmoved: r.op, ref: 'ow', _ow: r };

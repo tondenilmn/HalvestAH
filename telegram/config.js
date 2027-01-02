@@ -783,6 +783,12 @@ module.exports = {
   // OPENWATCH Bet365 1X2 leg (added 2026-10-18): Bet365's current 1X2 vs the
   // 1X2 of the same predicted close (same edges as OPENWATCH), data/openwatch_x12/.
   OPENWATCH_X12_RECORD:      process.env.OPENWATCH_X12_RECORD !== 'false',
+  // Telegram alerts on the Bet365 1X2 leg (since 2027-01-02, user request): same gates as the AH /
+  // goal-line alerts (OPENWATCH_ALERT_MIN_PCT–_MAX_PCT, the kick-off filter, price stood
+  // PRICEGAP_7M_MIN_AGE_S, shared 24-h dedup / re-alerts), logged to data/openwatch_x12/.
+  // Live recorder 24 Oct – 24 Dec: first sighting ≥ 5% +11.7% on 1,419 settled, CLV +8.4%.
+  // Needs OPENWATCH_X12_RECORD and the feed's 1X2 (SEVENM_FEED_X12). =false to stop.
+  OPENWATCH_X12_ALERTS:      process.env.OPENWATCH_X12_ALERTS !== 'false',
   OPENWATCH_BF_RECORD:       process.env.OPENWATCH_BF_RECORD === 'true', // OFF since 2026-11-21 (user: lower Railway usage — Betfair legs lose)
   OPENWATCH_BF_MIN_EDGE_PCT: parseFloat(process.env.OPENWATCH_BF_MIN_EDGE_PCT || '2'),
   // BFPORT — paper portfolio on Betfair Exchange 1X2 (telegram/bfport.js, added

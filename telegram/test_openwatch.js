@@ -112,4 +112,10 @@ fs.rmSync(dir, { recursive: true });
   assert(/ALERTS SENT — 1 sides alerted on Telegram · settled 1 · at the price shown \+0\.52u/.test(t), t);
   fs.rmSync(d, { recursive: true });
 })();
+// 1X2 leg → PRICEGAP's X12 alert shape (OPENWATCH 1X2 alerts, 2027-01-02)
+{
+  const xr = OW.x12Rows({ mu: 2.6, s: 0.3 }, { home_c: 2.3, draw_c: 3.6, away_c: 3.9, home_o: 2.3, draw_o: 3.6, away_o: 3.9 });
+  const a = xr.map(r => OW.toAlertRow(r, { home: 'Como', away: 'Lecce' }, x => String(x)));
+  assert(a[0].market === 'X12' && a[0].label === 'Como to win' && a[1].label === 'Draw' && a[2].label === 'Lecce to win' && a[0].line === null && a[0]._ow === xr[0]);
+}
 console.log('openwatch: all tests passed');
